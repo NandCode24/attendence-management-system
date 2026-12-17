@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useActionState } from 'react';
+import { ButtonSpinner } from '@/components/Loader';
 import { signInWithEmail } from '@/app/auth/actions';
 import { GoogleSignInButton } from '@/components/GoogleSignInButton';
 
@@ -9,7 +10,7 @@ export function SignInForm() {
   const [state, formAction, isPending] = useActionState(signInWithEmail, null);
 
   return (
-    <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+    <div className="glass-card w-full max-w-md rounded-3xl p-8">
       <div className="mb-6 text-center">
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-zinc-100">
           Sign in
@@ -75,8 +76,9 @@ export function SignInForm() {
         <button
           type="submit"
           disabled={isPending}
-          className="mt-1 w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
+          className="btn-corporate mt-1 flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-60"
         >
+          {isPending && <ButtonSpinner />}
           {isPending ? 'Signing in...' : 'Sign in'}
         </button>
       </form>

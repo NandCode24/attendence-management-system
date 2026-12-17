@@ -1,14 +1,14 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
-import { Navbar } from '@/components/Navbar';
+import { CreativeLoader } from '@/components/Loader';
+import { AppShell } from '@/components/Navbar';
 import { getAttendanceData, getDayOfWeekFromISO } from '@/lib/attendance';
 import { getActiveSchedule } from '@/lib/schedule-data';
 import { getSessionAndProfile } from '@/lib/student';
 import { TodayAttendanceClient } from './TodayAttendanceClient';
 
 function getTodayDateISO(): string {
-  // Server-side today in YYYY-MM-DD (using local system time)
   const now = new Date();
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
@@ -21,9 +21,9 @@ async function HomeContent() {
 
   if (!user) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12 dark:bg-zinc-950">
-        <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-          <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-base font-bold text-white">
+      <main className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
+        <div className="glass-card w-full max-w-lg rounded-3xl p-8 text-center">
+          <span className="btn-corporate inline-flex h-12 w-12 items-center justify-center rounded-2xl text-base font-bold shadow-md">
             AM
           </span>
           <h1 className="mt-4 text-3xl font-bold tracking-tight text-slate-900 dark:text-zinc-100">
@@ -36,13 +36,13 @@ async function HomeContent() {
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Link
               href="/auth/sign-in"
-              className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500"
+              className="btn-corporate rounded-xl px-6 py-2.5 text-sm font-semibold shadow-sm transition"
             >
               Sign in
             </Link>
             <Link
               href="/auth/sign-up"
-              className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              className="rounded-xl border border-slate-300/80 bg-white/75 px-6 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-white dark:border-zinc-700 dark:bg-zinc-900/75 dark:text-zinc-200"
             >
               Create account
             </Link>
@@ -60,10 +60,9 @@ async function HomeContent() {
 
   if (!semester) {
     return (
-      <>
-        <Navbar userName={profile.name} />
-        <main className="mx-auto flex w-full max-w-2xl flex-col items-center px-4 py-16 text-center">
-          <div className="w-full rounded-2xl border border-slate-200 bg-white p-8 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
+      <AppShell userName={profile.name}>
+        <div className="mx-auto max-w-2xl py-8 text-center">
+          <div className="glass-card rounded-3xl p-8">
             <h1 className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
               Set up your college timetable
             </h1>
@@ -73,13 +72,13 @@ async function HomeContent() {
             </p>
             <Link
               href="/schedule"
-              className="mt-6 inline-block rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500"
+              className="btn-corporate mt-6 inline-block rounded-xl px-6 py-2.5 text-sm font-semibold shadow-sm transition"
             >
               Create Schedule →
             </Link>
           </div>
-        </main>
-      </>
+        </div>
+      </AppShell>
     );
   }
 
@@ -89,33 +88,25 @@ async function HomeContent() {
   const summary = await getAttendanceData(semester, subjects, slots, todayISO);
 
   return (
-    <>
-      <Navbar userName={profile.name} />
-      <main className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
-        <TodayAttendanceClient
-          semester={semester}
-          todayISO={todayISO}
-          dayOfWeek={dayOfWeek}
-          todaySlots={todaySlots}
-          initialRecordsMap={summary.todayRecordsMap}
-          initialIsHoliday={summary.isTodayHoliday}
-          notifications={summary.notifications}
-        />
-      </main>
-    </>
+    <AppShell userName={profile.name}>
+      <TodayAttendanceClient
+        semester={semester}
+        todayISO={todayISO}
+        dayOfWeek={dayOfWeek}
+        todaySlots={todaySlots}
+        initialRecordsMap={summary.todayRecordsMap}
+        initialIsHoliday={summary.isTodayHoliday}
+        defaultHolidayName={summary.defaultHolidayName}
+        notifications={summary.notifications}
+      />
+    </AppShell>
   );
 }
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-zinc-950">
-      <Suspense
-        fallback={
-          <div className="p-8 text-center text-sm text-slate-500 dark:text-zinc-400">
-            Loading...
-          </div>
-        }
-      >
+    <div className="min-h-screen">
+      <Suspense fallback={<CreativeLoader fullScreen label="Loading today's schedule..." />}>
         <HomeContent />
       </Suspense>
     </div>

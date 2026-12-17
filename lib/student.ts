@@ -7,6 +7,7 @@ export interface StudentProfile {
   user_id: string;
   name: string;
   email: string;
+  course: string;
   branch: string;
   year: string;
   referral_source: string;
@@ -21,7 +22,7 @@ export async function getSessionAndProfile() {
   }
 
   const rows = await sql`
-    SELECT user_id, name, email, branch, year, referral_source, onboarding_completed
+    SELECT user_id, name, email, course, branch, year, referral_source, onboarding_completed
     FROM student_profiles
     WHERE user_id = ${session.user.id}
     LIMIT 1

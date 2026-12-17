@@ -5,6 +5,10 @@ import type {
   SubjectRecord,
 } from '@/lib/schedule-data';
 
+export const DEFAULT_HOLIDAYS: Record<string, string> = {
+  '2026-12-25': 'Christmas Day',
+};
+
 export interface AttendanceRecordRow {
   slot_id: string;
   attendance_date: string;
@@ -34,6 +38,7 @@ export interface AttendanceSummary {
   notifications: ComponentAttendanceStat[];
   todayRecordsMap: Record<string, 'present' | 'absent'>;
   isTodayHoliday: boolean;
+  defaultHolidayName: string | null;
 }
 
 export function getDayOfWeekFromISO(dateISO: string): number {
@@ -70,9 +75,10 @@ export async function getAttendanceData(
   ]);
 
   const records = attendanceRows as AttendanceRecordRow[];
-  const holidays = new Set(
-    (holidayRows as HolidayRow[]).map((h) => h.holiday_date)
-  );
+  const holidays = new Set<string>([
+    ...Object.keys(DEFAULT_HOLIDAYS),
+    ...(holidayRows as HolidayRow[]).map((h) => h.holiday_date),
+  ]);
 
   // Map `${slot_id}|${date}` -> status
   const recordLookup = new Map<string, 'present' | 'absent'>();
@@ -160,7 +166,7 @@ export async function getAttendanceData(
       const percentage =
         bucket.conducted > 0
           ? Math.round((bucket.attended / bucket.conducted) * 1000) / 10
-          : 100;
+          : 0;
 
       let alertLevel: 'safe' | 'warning' | 'critical' = 'safe';
       if (bucket.conducted > 0) {
@@ -190,7 +196,7 @@ export async function getAttendanceData(
   const overallPercentage =
     overallConducted > 0
       ? Math.round((overallAttended / overallConducted) * 1000) / 10
-      : 100;
+      : 0;
 
   const notifications = componentStats.filter(
     (c) => c.alertLevel === 'critical' || c.alertLevel === 'warning'
@@ -204,5 +210,6 @@ export async function getAttendanceData(
     notifications,
     todayRecordsMap,
     isTodayHoliday: holidays.has(todayISO),
+    defaultHolidayName: DEFAULT_HOLIDAYS[todayISO] ?? null,
   };
 }

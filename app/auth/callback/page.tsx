@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
+import { CreativeLoader } from '@/components/Loader';
 import { getSessionAndProfile } from '@/lib/student';
 
 async function AuthCallbackHandler() {
@@ -20,13 +21,7 @@ async function AuthCallbackHandler() {
 export default function AuthCallbackPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 dark:bg-zinc-950">
-      <Suspense
-        fallback={
-          <p className="text-sm text-slate-500 dark:text-zinc-400">
-            Completing sign in...
-          </p>
-        }
-      >
+      <Suspense fallback={<CreativeLoader fullScreen label="Completing sign in..." />}>
         <AuthCallbackHandler />
       </Suspense>
     </main>

@@ -15,7 +15,7 @@ async function SignInGate() {
 
 export default function SignInPage() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12 dark:bg-zinc-950">
+    <main className="flex min-h-screen items-center justify-center px-4 py-12">
       <Suspense fallback={<SignInForm />}>
         <SignInGate />
       </Suspense>

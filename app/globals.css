@@ -8,12 +8,61 @@
 }
 
 .dark {
-  --background: #09090b;
+  --background: #090d16;
   --foreground: #f4f4f5;
 }
 
 body {
-  background: var(--background);
+  background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+  background-attachment: fixed;
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+.dark body {
+  background: linear-gradient(135deg, #090d16 0%, #111827 100%);
+  background-attachment: fixed;
+}
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 10px 30px -10px rgba(30, 58, 138, 0.08);
+}
+
+.dark .glass-card {
+  background: rgba(17, 24, 39, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.45);
+}
+
+.btn-corporate {
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+  color: #ffffff;
+}
+
+.btn-corporate:hover {
+  filter: brightness(1.08);
+}
+
+.hero-oceanic {
+  background: linear-gradient(135deg, #0974f1 0%, #60efff 100%);
+  color: #ffffff;
+}
+
+.badge-present {
+  background: linear-gradient(135deg, #059669 0%, #34d399 100%);
+  color: #ffffff;
+}
+
+.badge-warning {
+  background: linear-gradient(135deg, #d97706 0%, #fbbf24 100%);
+  color: #ffffff;
+}
+
+.badge-absent {
+  background: linear-gradient(135deg, #dc2626 0%, #f87171 100%);
+  color: #ffffff;
 }

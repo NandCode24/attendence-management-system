@@ -20,22 +20,40 @@ export async function updateProfileAction(
   }
 
   const name = (formData.get('name') as string | null)?.trim() ?? '';
-  const branch = (formData.get('branch') as string | null)?.trim() ?? '';
-  const year = (formData.get('year') as string | null)?.trim() ?? '';
-  const referralSource =
-    (formData.get('referralSource') as string | null)?.trim() ?? '';
+  const courseChoice = (formData.get('course') as string | null)?.trim() ?? '';
+  const customCourse =
+    (formData.get('customCourse') as string | null)?.trim() ?? '';
+  const branchChoice = (formData.get('branch') as string | null)?.trim() ?? '';
+  const customBranch =
+    (formData.get('customBranch') as string | null)?.trim() ?? '';
+  const yearChoice = (formData.get('year') as string | null)?.trim() ?? '';
+  const customYearNum =
+    (formData.get('customYearNumber') as string | null)?.trim() ?? '';
 
-  if (!name || !branch || !year || !referralSource) {
+  const course = courseChoice === 'Other' ? customCourse : courseChoice;
+  const branch = branchChoice === 'Other' ? customBranch : branchChoice;
+  const year =
+    yearChoice === 'Other'
+      ? customYearNum
+        ? `Year ${customYearNum}`
+        : ''
+      : yearChoice;
+
+  if (!name || !course || !branch || !year) {
     return { error: 'All fields are required.' };
+  }
+
+  if (name.length > 100 || course.length > 100 || branch.length > 100 || year.length > 30) {
+    return { error: 'Input length exceeds allowed limit.' };
   }
 
   await sql`
     UPDATE student_profiles
     SET
       name = ${name},
+      course = ${course},
       branch = ${branch},
       year = ${year},
-      referral_source = ${referralSource},
       updated_at = now()
     WHERE user_id = ${session.user.id}
   `;

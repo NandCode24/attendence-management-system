@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { ButtonSpinner } from '@/components/Loader';
 import {
   formatTime12h,
   generateDaySlots,
@@ -13,11 +14,7 @@ import type {
   SemesterRecord,
   SubjectRecord,
 } from '@/lib/schedule-data';
-import {
-  resetSemesterAction,
-  saveScheduleAction,
-  type SubjectInput,
-} from './actions';
+import { saveScheduleAction, type SubjectInput } from './actions';
 
 interface DayTimingState {
   dayOfWeek: number;
@@ -29,7 +26,7 @@ interface DayTimingState {
 }
 
 interface SlotAssignment {
-  subjectTempId: string; // '' means Free
+  subjectTempId: string;
   sessionType: 'lecture' | 'lab';
 }
 
@@ -52,6 +49,45 @@ function buildDefaultTimings(workingDays: number): DayTimingState[] {
   }));
 }
 
+function parseSemesterNumber(name?: string | null): number {
+  if (!name) return 1;
+  const match = name.match(/\d+/);
+  const parsed = match ? Number(match[0]) : 1;
+  return parsed >= 1 && parsed <= 12 ? parsed : 1;
+}
+
+function buildInitialAssignments(
+  dayConfigs: DayConfigRecord[],
+  existingSlots: ScheduleSlotRecord[]
+): Record<string, SlotAssignment> {
+  const map: Record<string, SlotAssignment> = {};
+  if (existingSlots.length === 0) return map;
+
+  for (const dc of dayConfigs) {
+    const generated = generateDaySlots(
+      dc.start_time,
+      dc.end_time,
+      dc.lunch_start,
+      dc.lunch_end
+    );
+    const daySlots = existingSlots.filter(
+      (s) => s.day_of_week === dc.day_of_week
+    );
+    for (const es of daySlots) {
+      const matched =
+        generated.find((g) => g.startTime === es.start_time) ??
+        generated.find((g) => g.slotOrder === es.slot_order);
+      if (matched) {
+        map[`${dc.day_of_week}-${matched.slotOrder}`] = {
+          subjectTempId: es.subject_id,
+          sessionType: es.session_type,
+        };
+      }
+    }
+  }
+  return map;
+}
+
 export function ScheduleBuilder({
   existingSemester,
   existingSubjects,
@@ -68,9 +104,8 @@ export function ScheduleBuilder({
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  // Step 1 state
-  const [semesterName, setSemesterName] = useState(
-    existingSemester?.name ?? 'Current Semester'
+  const [semesterNumber, setSemesterNumber] = useState<number>(
+    parseSemesterNumber(existingSemester?.name)
   );
   const [workingDays, setWorkingDays] = useState<number>(
     existingSemester?.working_days ?? 5
@@ -96,7 +131,6 @@ export function ScheduleBuilder({
         ]
   );
 
-  // Step 2 state
   const [dayTimings, setDayTimings] = useState<DayTimingState[]>(() => {
     if (existingDayConfigs.length > 0) {
       return existingDayConfigs.map((dc) => ({
@@ -111,9 +145,9 @@ export function ScheduleBuilder({
     return buildDefaultTimings(5);
   });
 
-  // Step 3 state: key = `${dayOfWeek}-${slotOrder}`
+  // Pre-populated from existingSlots so editing doesn't rewrite from scratch!
   const [assignments, setAssignments] = useState<Record<string, SlotAssignment>>(
-    {}
+    () => buildInitialAssignments(existingDayConfigs, existingSlots)
   );
   const [activeDay, setActiveDay] = useState<number>(1);
 
@@ -156,19 +190,13 @@ export function ScheduleBuilder({
     setSubjects((prev) => prev.filter((s) => s.tempId !== tempId));
   }
 
-  function updateSubject(
-    tempId: string,
-    patch: Partial<SubjectInput>
-  ) {
+  function updateSubject(tempId: string, patch: Partial<SubjectInput>) {
     setSubjects((prev) =>
       prev.map((s) => (s.tempId === tempId ? { ...s, ...patch } : s))
     );
   }
 
-  function updateDayTiming(
-    dayOfWeek: number,
-    patch: Partial<DayTimingState>
-  ) {
+  function updateDayTiming(dayOfWeek: number, patch: Partial<DayTimingState>) {
     setDayTimings((prev) =>
       prev.map((d) => (d.dayOfWeek === dayOfWeek ? { ...d, ...patch } : d))
     );
@@ -219,7 +247,6 @@ export function ScheduleBuilder({
     const curr = slots[index];
     const next = slots[index + 1];
     if (!curr || !next) return false;
-    // Cannot span across lunch break
     if (curr.beforeLunch !== next.beforeLunch) return false;
     return true;
   }
@@ -240,8 +267,7 @@ export function ScheduleBuilder({
     }
 
     const subj = subjects.find((s) => s.tempId === subjectTempId);
-    const defaultType: 'lecture' | 'lab' =
-      subj?.hasLecture ? 'lecture' : 'lab';
+    const defaultType: 'lecture' | 'lab' = subj?.hasLecture ? 'lecture' : 'lab';
 
     setAssignments((prev) => ({
       ...prev,
@@ -262,7 +288,6 @@ export function ScheduleBuilder({
 
     setAssignments((prev) => {
       const next = { ...prev, [key]: { ...current, sessionType } };
-      // If switching to lab, clear the next slot's independent assignment
       if (sessionType === 'lab' && slots[index + 1]) {
         delete next[`${dayOfWeek}-${slots[index + 1].slotOrder}`];
       }
@@ -271,6 +296,10 @@ export function ScheduleBuilder({
   }
 
   function validateStep1(): boolean {
+    if (semesterNumber < 1 || semesterNumber > 12) {
+      setError('Semester number must be between 1 and 12.');
+      return false;
+    }
     const validSubjects = subjects.filter((s) => s.name.trim().length > 0);
     if (validSubjects.length === 0) {
       setError('Please add at least one subject with a name.');
@@ -348,7 +377,8 @@ export function ScheduleBuilder({
 
     startTransition(async () => {
       const res = await saveScheduleAction({
-        semesterName,
+        existingSemesterId: existingSemester?.id ?? null,
+        semesterNumber,
         workingDays,
         startDate,
         subjects,
@@ -367,28 +397,14 @@ export function ScheduleBuilder({
     });
   }
 
-  function handleResetSemester() {
-    if (
-      !window.confirm(
-        'Reset your current semester schedule and start fresh? This will archive the current schedule.'
-      )
-    ) {
-      return;
-    }
-    startTransition(async () => {
-      const res = await resetSemesterAction();
-      if (res?.error) setError(res.error);
-    });
-  }
-
   // View existing schedule summary
   if (existingSemester && !isEditing) {
     return (
       <div className="flex flex-col gap-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="glass-card flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5 sm:p-6">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-              Active Semester
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#2563EB] dark:text-[#60EFFF]">
+              Active Timetable
             </p>
             <h1 className="mt-1 text-2xl font-bold text-slate-900 dark:text-zinc-100">
               {existingSemester.name}
@@ -399,23 +415,17 @@ export function ScheduleBuilder({
               {existingSemester.start_date}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setIsEditing(true)}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-500"
-            >
-              Create New Schedule
-            </button>
-            <button
-              type="button"
-              onClick={handleResetSemester}
-              disabled={isPending}
-              className="rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-700 transition hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
-            >
-              {isPending ? 'Resetting...' : 'Reset for New Semester'}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveDay(1);
+              setStep(1);
+              setIsEditing(true);
+            }}
+            className="btn-corporate w-full rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition sm:w-auto"
+          >
+            Edit Schedule
+          </button>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -429,7 +439,7 @@ export function ScheduleBuilder({
             return (
               <div
                 key={day}
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900"
+                className="glass-card rounded-2xl p-5"
               >
                 <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-100">
                   {getDayName(day)}
@@ -443,7 +453,7 @@ export function ScheduleBuilder({
                     {daySlots.map((slot) => (
                       <li
                         key={slot.id}
-                        className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-sm dark:border-zinc-800 dark:bg-zinc-950"
+                        className="flex items-center justify-between rounded-xl border border-white/60 bg-white/60 px-3 py-2 text-sm dark:border-zinc-800 dark:bg-zinc-950/60"
                       >
                         <div>
                           <p className="font-medium text-slate-900 dark:text-zinc-100">
@@ -455,10 +465,10 @@ export function ScheduleBuilder({
                           </p>
                         </div>
                         <span
-                          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                             slot.session_type === 'lab'
-                              ? 'bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300'
-                              : 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                              ? 'bg-gradient-to-r from-[#1E3A8A] to-[#2563EB] text-white'
+                              : 'bg-gradient-to-r from-[#0974F1] to-[#60EFFF] text-white'
                           }`}
                         >
                           {slot.session_type === 'lab' ? 'Lab (2h)' : 'Lecture'}
@@ -477,28 +487,29 @@ export function ScheduleBuilder({
 
   const activeDaySlots = getSlotsForDay(activeDay);
   const activeDayConfig = dayTimings.find((d) => d.dayOfWeek === activeDay);
+  const isLastWorkingDay = activeDay === workingDays;
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-zinc-100">
-            Create College Timetable
+            {existingSemester ? 'Update College Timetable' : 'Create College Timetable'}
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-zinc-400">
             Step {step} of 3:{' '}
             {step === 1
-              ? 'Subjects & Working Days'
+              ? 'Semester, Working Days & Subjects'
               : step === 2
                 ? 'College Timings & Lunch Break'
-                : 'Assign Lectures & 2-Hour Labs'}
+                : `Assign Lectures & Labs (${getDayName(activeDay)})`}
           </p>
         </div>
         {existingSemester && (
           <button
             type="button"
             onClick={() => setIsEditing(false)}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className="rounded-xl border border-slate-300/80 bg-white/70 px-3.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-white dark:border-zinc-700 dark:bg-zinc-900/70 dark:text-zinc-300"
           >
             Cancel
           </button>
@@ -508,45 +519,57 @@ export function ScheduleBuilder({
       {/* Stepper indicator */}
       <div className="grid grid-cols-3 gap-2">
         {[
-          { num: 1, label: '1. Subjects & Days' },
-          { num: 2, label: '2. Timings & Lunch' },
-          { num: 3, label: '3. Assign Slots' },
+          { num: 1, label: '1. Subjects' },
+          { num: 2, label: '2. Timings' },
+          { num: 3, label: '3. Timetable' },
         ].map((item) => (
-          <div
+          <button
             key={item.num}
-            className={`rounded-lg px-3 py-2 text-center text-xs font-semibold transition ${
+            type="button"
+            onClick={() => {
+              if (item.num < step || existingSemester) {
+                setStep(item.num as 1 | 2 | 3);
+              }
+            }}
+            className={`rounded-xl px-2 py-2.5 text-center text-xs font-semibold transition sm:px-3 ${
               step === item.num
-                ? 'bg-indigo-600 text-white'
+                ? 'btn-corporate shadow-sm'
                 : step > item.num
-                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'bg-slate-200 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400'
+                  ? 'badge-present shadow-xs'
+                  : 'glass-card text-slate-600 dark:text-zinc-400'
             }`}
           >
             {item.label}
-          </div>
+          </button>
         ))}
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/50 dark:text-red-300">
+        <div className="badge-absent rounded-xl px-4 py-3 text-sm font-medium shadow-xs">
           {error}
         </div>
       )}
 
-      {/* STEP 1: Working Days & Subjects */}
+      {/* STEP 1: Working Days, Semester Number & Subjects */}
       {step === 1 && (
-        <div className="flex flex-col gap-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="glass-card flex flex-col gap-6 rounded-2xl p-5 sm:p-6">
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="flex flex-col gap-1.5">
               <label className="text-sm font-medium text-slate-800 dark:text-zinc-200">
-                Semester Name
+                Semester Number (1–12)
               </label>
               <input
-                type="text"
-                value={semesterName}
-                onChange={(e) => setSemesterName(e.target.value)}
-                placeholder="e.g., Sem 4"
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                type="number"
+                min={1}
+                max={12}
+                required
+                value={semesterNumber}
+                onChange={(e) =>
+                  setSemesterNumber(
+                    Math.max(1, Math.min(12, Number(e.target.value) || 1))
+                  )
+                }
+                className="rounded-xl border border-slate-300 bg-white/90 px-3 py-2.5 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-950/80 dark:text-zinc-100"
               />
             </div>
 
@@ -562,7 +585,7 @@ export function ScheduleBuilder({
                 onChange={(e) =>
                   handleWorkingDaysChange(Number(e.target.value) || 5)
                 }
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className="rounded-xl border border-slate-300 bg-white/90 px-3 py-2.5 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-950/80 dark:text-zinc-100"
               />
               <span className="text-xs text-slate-500 dark:text-zinc-400">
                 Mon to {getDayName(workingDays)}
@@ -577,13 +600,13 @@ export function ScheduleBuilder({
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                className="rounded-xl border border-slate-300 bg-white/90 px-3 py-2.5 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-950/80 dark:text-zinc-100"
               />
             </div>
           </div>
 
-          <div className="border-t border-slate-200 pt-5 dark:border-zinc-800">
-            <div className="mb-3 flex items-center justify-between">
+          <div className="border-t border-slate-200/70 pt-5 dark:border-zinc-800">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-100">
                   Your Subjects
@@ -595,7 +618,7 @@ export function ScheduleBuilder({
               <button
                 type="button"
                 onClick={addSubject}
-                className="rounded-lg border border-indigo-600 px-3 py-1.5 text-xs font-semibold text-indigo-600 transition hover:bg-indigo-50 dark:border-indigo-400 dark:text-indigo-400 dark:hover:bg-indigo-950/40"
+                className="rounded-xl border border-[#2563EB] px-3 py-1.5 text-xs font-semibold text-[#2563EB] transition hover:bg-[#2563EB]/10 dark:border-[#60EFFF] dark:text-[#60EFFF]"
               >
                 + Add Subject
               </button>
@@ -605,56 +628,65 @@ export function ScheduleBuilder({
               {subjects.map((subj, idx) => (
                 <div
                   key={subj.tempId}
-                  className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-zinc-800 dark:bg-zinc-950"
+                  className="flex flex-col gap-3 rounded-xl border border-white/60 bg-white/60 p-3 sm:flex-row sm:items-center dark:border-zinc-800 dark:bg-zinc-950/60"
                 >
-                  <span className="w-6 text-xs font-semibold text-slate-400">
-                    #{idx + 1}
-                  </span>
-                  <input
-                    type="text"
-                    value={subj.name}
-                    onChange={(e) =>
-                      updateSubject(subj.tempId, { name: e.target.value })
-                    }
-                    placeholder="Subject name (e.g., Data Structures)"
-                    className="min-w-[200px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-                  />
-
-                  <label className="flex items-center gap-1.5 text-sm text-slate-700 dark:text-zinc-300">
+                  <div className="flex flex-1 items-center gap-2">
+                    <span className="w-6 text-xs font-semibold text-slate-400">
+                      #{idx + 1}
+                    </span>
                     <input
-                      type="checkbox"
-                      checked={subj.hasLecture}
+                      type="text"
+                      maxLength={100}
+                      value={subj.name}
                       onChange={(e) =>
-                        updateSubject(subj.tempId, {
-                          hasLecture: e.target.checked,
-                        })
+                        updateSubject(subj.tempId, { name: e.target.value })
                       }
-                      className="h-4 w-4 rounded accent-indigo-600"
+                      placeholder="Subject name (e.g., Data Structures)"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                     />
-                    Lecture
-                  </label>
+                  </div>
 
-                  <label className="flex items-center gap-1.5 text-sm text-slate-700 dark:text-zinc-300">
-                    <input
-                      type="checkbox"
-                      checked={subj.hasLab}
-                      onChange={(e) =>
-                        updateSubject(subj.tempId, { hasLab: e.target.checked })
-                      }
-                      className="h-4 w-4 rounded accent-indigo-600"
-                    />
-                    Lab
-                  </label>
+                  <div className="flex items-center justify-between gap-4 pl-8 sm:pl-0">
+                    <div className="flex items-center gap-4">
+                      <label className="flex items-center gap-1.5 text-sm text-slate-700 dark:text-zinc-300">
+                        <input
+                          type="checkbox"
+                          checked={subj.hasLecture}
+                          onChange={(e) =>
+                            updateSubject(subj.tempId, {
+                              hasLecture: e.target.checked,
+                            })
+                          }
+                          className="h-4 w-4 rounded accent-[#2563EB]"
+                        />
+                        Lecture
+                      </label>
 
-                  {subjects.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => removeSubject(subj.tempId)}
-                      className="rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
-                    >
-                      Remove
-                    </button>
-                  )}
+                      <label className="flex items-center gap-1.5 text-sm text-slate-700 dark:text-zinc-300">
+                        <input
+                          type="checkbox"
+                          checked={subj.hasLab}
+                          onChange={(e) =>
+                            updateSubject(subj.tempId, {
+                              hasLab: e.target.checked,
+                            })
+                          }
+                          className="h-4 w-4 rounded accent-[#2563EB]"
+                        />
+                        Lab
+                      </label>
+                    </div>
+
+                    {subjects.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeSubject(subj.tempId)}
+                        className="rounded-md px-2 py-1 text-xs font-medium text-[#DC2626] hover:bg-red-50 dark:text-[#F87171] dark:hover:bg-red-950/40"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -666,7 +698,7 @@ export function ScheduleBuilder({
               onClick={() => {
                 if (validateStep1()) setStep(2);
               }}
-              className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500"
+              className="btn-corporate w-full rounded-xl px-5 py-2.5 text-sm font-semibold shadow-sm transition sm:w-auto"
             >
               Next: Timings &amp; Lunch Break →
             </button>
@@ -676,7 +708,7 @@ export function ScheduleBuilder({
 
       {/* STEP 2: Day Timings & Lunch Break */}
       {step === 2 && (
-        <div className="flex flex-col gap-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="glass-card flex flex-col gap-5 rounded-2xl p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-100">
@@ -691,7 +723,7 @@ export function ScheduleBuilder({
               <button
                 type="button"
                 onClick={applyMondayToAll}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                className="rounded-xl border border-slate-300 bg-white/80 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-white dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
               >
                 Copy Monday to all days
               </button>
@@ -710,9 +742,9 @@ export function ScheduleBuilder({
               return (
                 <div
                   key={cfg.dayOfWeek}
-                  className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-zinc-800 dark:bg-zinc-950"
+                  className="flex flex-wrap items-center gap-3 rounded-xl border border-white/60 bg-white/60 p-4 sm:gap-4 dark:border-zinc-800 dark:bg-zinc-950/60"
                 >
-                  <div className="w-28">
+                  <div className="w-full sm:w-28">
                     <p className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
                       {getDayName(cfg.dayOfWeek)}
                     </p>
@@ -731,7 +763,7 @@ export function ScheduleBuilder({
                           startTime: e.target.value,
                         })
                       }
-                      className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
                     />
                   </div>
 
@@ -745,7 +777,7 @@ export function ScheduleBuilder({
                           endTime: e.target.value,
                         })
                       }
-                      className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
                     />
                   </div>
 
@@ -758,7 +790,7 @@ export function ScheduleBuilder({
                           hasLunch: e.target.checked,
                         })
                       }
-                      className="h-4 w-4 rounded accent-indigo-600"
+                      className="h-4 w-4 rounded accent-[#2563EB]"
                     />
                     Lunch Break
                   </label>
@@ -773,7 +805,7 @@ export function ScheduleBuilder({
                             lunchStart: e.target.value,
                           })
                         }
-                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
                       />
                       <span className="text-xs text-slate-400">to</span>
                       <input
@@ -784,7 +816,7 @@ export function ScheduleBuilder({
                             lunchEnd: e.target.value,
                           })
                         }
-                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
                       />
                     </div>
                   )}
@@ -793,20 +825,23 @@ export function ScheduleBuilder({
             })}
           </div>
 
-          <div className="flex justify-between">
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className="w-full rounded-xl border border-slate-300 bg-white/80 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-white sm:w-auto dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
             >
               ← Back
             </button>
             <button
               type="button"
               onClick={() => {
-                if (validateStep2()) setStep(3);
+                if (validateStep2()) {
+                  setActiveDay(1);
+                  setStep(3);
+                }
               }}
-              className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500"
+              className="btn-corporate w-full rounded-xl px-5 py-2.5 text-sm font-semibold shadow-sm transition sm:w-auto"
             >
               Next: Assign Lectures &amp; Labs →
             </button>
@@ -816,18 +851,18 @@ export function ScheduleBuilder({
 
       {/* STEP 3: Assign Subjects to Slots */}
       {step === 3 && (
-        <div className="flex flex-col gap-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-4 dark:border-zinc-800">
+        <div className="glass-card flex flex-col gap-5 rounded-2xl p-5 sm:p-6">
+          <div className="flex gap-2 overflow-x-auto border-b border-slate-200/70 pb-3 dark:border-zinc-800">
             {Array.from({ length: workingDays }, (_, idx) => idx + 1).map(
               (day) => (
                 <button
                   key={day}
                   type="button"
                   onClick={() => setActiveDay(day)}
-                  className={`rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+                  className={`shrink-0 rounded-xl px-3.5 py-2 text-sm font-medium transition ${
                     activeDay === day
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'
+                      ? 'btn-corporate shadow-sm'
+                      : 'bg-white/70 text-slate-700 hover:bg-white dark:bg-zinc-800/70 dark:text-zinc-300'
                   }`}
                 >
                   {getDayName(day)}
@@ -870,7 +905,7 @@ export function ScheduleBuilder({
                   {showLunchDivider && (
                     <div className="my-2 flex items-center gap-3">
                       <div className="h-px flex-1 bg-amber-300/60 dark:bg-amber-700/50" />
-                      <span className="rounded-full bg-amber-100 px-3 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                      <span className="badge-warning rounded-full px-3 py-0.5 text-xs font-semibold shadow-xs">
                         Lunch Break ({formatTime12h(activeDayConfig.lunchStart)}{' '}
                         – {formatTime12h(activeDayConfig.lunchEnd)})
                       </span>
@@ -879,7 +914,7 @@ export function ScheduleBuilder({
                   )}
 
                   {occupiedByLab ? (
-                    <div className="flex items-center justify-between rounded-xl border border-dashed border-purple-300 bg-purple-50/50 px-4 py-3 text-xs text-purple-700 dark:border-purple-800 dark:bg-purple-950/20 dark:text-purple-300">
+                    <div className="flex items-center justify-between rounded-xl border border-dashed border-[#2563EB]/40 bg-[#2563EB]/5 px-4 py-3 text-xs text-[#1E3A8A] dark:border-[#60EFFF]/30 dark:text-[#60EFFF]">
                       <span>
                         {formatTime12h(slot.startTime)} –{' '}
                         {formatTime12h(slot.endTime)}
@@ -889,8 +924,8 @@ export function ScheduleBuilder({
                       </span>
                     </div>
                   ) : (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-zinc-800 dark:bg-zinc-950">
-                      <div className="w-40">
+                    <div className="flex flex-col gap-3 rounded-xl border border-white/60 bg-white/60 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800 dark:bg-zinc-950/60">
+                      <div className="sm:w-44">
                         <p className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
                           {formatTime12h(slot.startTime)} –{' '}
                           {formatTime12h(displayEndTime)}
@@ -911,7 +946,7 @@ export function ScheduleBuilder({
                             e.target.value
                           )
                         }
-                        className="min-w-[200px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                        className="w-full flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 sm:min-w-[200px] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                       >
                         <option value="">Free / No Class</option>
                         {subjects.map((s) => (
@@ -936,7 +971,7 @@ export function ScheduleBuilder({
                               }
                               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                                 assign?.sessionType === 'lecture'
-                                  ? 'bg-sky-600 text-white'
+                                  ? 'hero-oceanic shadow-xs'
                                   : 'border border-slate-300 text-slate-700 dark:border-zinc-700 dark:text-zinc-300'
                               }`}
                             >
@@ -963,7 +998,7 @@ export function ScheduleBuilder({
                               }
                               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
                                 assign?.sessionType === 'lab'
-                                  ? 'bg-purple-600 text-white'
+                                  ? 'btn-corporate shadow-xs'
                                   : 'border border-slate-300 text-slate-700 dark:border-zinc-700 dark:text-zinc-300'
                               }`}
                             >
@@ -979,22 +1014,44 @@ export function ScheduleBuilder({
             })}
           </div>
 
-          <div className="flex justify-between pt-2">
+          <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-between">
             <button
               type="button"
-              onClick={() => setStep(2)}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              onClick={() => {
+                if (activeDay > 1) {
+                  setActiveDay((d) => d - 1);
+                } else {
+                  setStep(2);
+                }
+              }}
+              className="w-full rounded-xl border border-slate-300 bg-white/80 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-white sm:w-auto dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
             >
-              ← Back
+              ← {activeDay > 1 ? `Previous (${getDayName(activeDay - 1)})` : 'Back'}
             </button>
-            <button
-              type="button"
-              disabled={isPending}
-              onClick={handleSaveSchedule}
-              className="rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {isPending ? 'Saving Timetable...' : 'Save Timetable'}
-            </button>
+
+            {isLastWorkingDay ? (
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={handleSaveSchedule}
+                className="badge-present flex w-full items-center justify-center gap-2 rounded-xl px-6 py-2.5 text-sm font-semibold shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+              >
+                {isPending && <ButtonSpinner />}
+                {isPending
+                  ? 'Saving Timetable...'
+                  : existingSemester
+                    ? 'Update Timetable'
+                    : 'Save Timetable'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setActiveDay((d) => d + 1)}
+                className="btn-corporate w-full rounded-xl px-6 py-2.5 text-sm font-semibold shadow-sm transition sm:w-auto"
+              >
+                Next Day ({getDayName(activeDay + 1)}) →
+              </button>
+            )}
           </div>
         </div>
       )}
