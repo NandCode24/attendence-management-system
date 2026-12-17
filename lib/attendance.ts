@@ -1,0 +1,208 @@
+import { sql } from '@/lib/db';
+import type {
+  ScheduleSlotRecord,
+  SemesterRecord,
+  SubjectRecord,
+} from '@/lib/schedule-data';
+
+export interface AttendanceRecordRow {
+  slot_id: string;
+  attendance_date: string;
+  status: 'present' | 'absent';
+}
+
+export interface HolidayRow {
+  holiday_date: string;
+}
+
+export interface ComponentAttendanceStat {
+  key: string; // `${subjectId}-${sessionType}`
+  subjectId: string;
+  subjectName: string;
+  sessionType: 'lecture' | 'lab';
+  attended: number;
+  conducted: number;
+  percentage: number;
+  alertLevel: 'safe' | 'warning' | 'critical';
+}
+
+export interface AttendanceSummary {
+  overallAttended: number;
+  overallConducted: number;
+  overallPercentage: number;
+  componentStats: ComponentAttendanceStat[];
+  notifications: ComponentAttendanceStat[];
+  todayRecordsMap: Record<string, 'present' | 'absent'>;
+  isTodayHoliday: boolean;
+}
+
+export function getDayOfWeekFromISO(dateISO: string): number {
+  const [y, m, d] = dateISO.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  const jsDay = dt.getUTCDay(); // 0=Sun..6=Sat
+  return jsDay === 0 ? 7 : jsDay; // 1=Mon..7=Sun
+}
+
+function addDaysISO(dateISO: string, days: number): string {
+  const [y, m, d] = dateISO.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+export async function getAttendanceData(
+  semester: SemesterRecord,
+  subjects: SubjectRecord[],
+  slots: ScheduleSlotRecord[],
+  todayISO: string
+): Promise<AttendanceSummary> {
+  const [attendanceRows, holidayRows] = await Promise.all([
+    sql`
+      SELECT slot_id, attendance_date::text AS attendance_date, status
+      FROM attendance_records
+      WHERE semester_id = ${semester.id}
+    `,
+    sql`
+      SELECT holiday_date::text AS holiday_date
+      FROM holidays
+      WHERE semester_id = ${semester.id}
+    `,
+  ]);
+
+  const records = attendanceRows as AttendanceRecordRow[];
+  const holidays = new Set(
+    (holidayRows as HolidayRow[]).map((h) => h.holiday_date)
+  );
+
+  // Map `${slot_id}|${date}` -> status
+  const recordLookup = new Map<string, 'present' | 'absent'>();
+  const todayRecordsMap: Record<string, 'present' | 'absent'> = {};
+
+  for (const r of records) {
+    recordLookup.set(`${r.slot_id}|${r.attendance_date}`, r.status);
+    if (r.attendance_date === todayISO) {
+      todayRecordsMap[r.slot_id] = r.status;
+    }
+  }
+
+  // Initialize counters for every subject component that exists
+  const statsMap = new Map<string, { attended: number; conducted: number }>();
+  for (const subj of subjects) {
+    if (subj.has_lecture) {
+      statsMap.set(`${subj.id}-lecture`, { attended: 0, conducted: 0 });
+    }
+    if (subj.has_lab) {
+      statsMap.set(`${subj.id}-lab`, { attended: 0, conducted: 0 });
+    }
+  }
+
+  // Group slots by day_of_week
+  const slotsByDay = new Map<number, ScheduleSlotRecord[]>();
+  for (const s of slots) {
+    const arr = slotsByDay.get(s.day_of_week) ?? [];
+    arr.push(s);
+    slotsByDay.set(s.day_of_week, arr);
+  }
+
+  // Iterate from semester.start_date up to todayISO
+  if (semester.start_date <= todayISO) {
+    let cursor = semester.start_date;
+    let guard = 0;
+    while (cursor <= todayISO && guard < 400) {
+      guard++;
+      const dow = getDayOfWeekFromISO(cursor);
+      const isWorkingDay = dow <= semester.working_days;
+      const isHoliday = holidays.has(cursor);
+
+      if (isWorkingDay && !isHoliday) {
+        const daySlots = slotsByDay.get(dow) ?? [];
+        for (const slot of daySlots) {
+          const key = `${slot.subject_id}-${slot.session_type}`;
+          const bucket = statsMap.get(key) ?? { attended: 0, conducted: 0 };
+          const status = recordLookup.get(`${slot.id}|${cursor}`);
+
+          if (cursor < todayISO) {
+            // Past date: unchecked or absent => absent
+            bucket.conducted += 1;
+            if (status === 'present') {
+              bucket.attended += 1;
+            }
+          } else {
+            // Today: count if explicitly marked present or absent;
+            // unchecked today is pending until date changes
+            if (status === 'present') {
+              bucket.conducted += 1;
+              bucket.attended += 1;
+            } else if (status === 'absent') {
+              bucket.conducted += 1;
+            }
+          }
+          statsMap.set(key, bucket);
+        }
+      }
+
+      cursor = addDaysISO(cursor, 1);
+    }
+  }
+
+  const componentStats: ComponentAttendanceStat[] = [];
+  let overallAttended = 0;
+  let overallConducted = 0;
+
+  for (const subj of subjects) {
+    const types: ('lecture' | 'lab')[] = [];
+    if (subj.has_lecture) types.push('lecture');
+    if (subj.has_lab) types.push('lab');
+
+    for (const sessionType of types) {
+      const key = `${subj.id}-${sessionType}`;
+      const bucket = statsMap.get(key) ?? { attended: 0, conducted: 0 };
+      const percentage =
+        bucket.conducted > 0
+          ? Math.round((bucket.attended / bucket.conducted) * 1000) / 10
+          : 100;
+
+      let alertLevel: 'safe' | 'warning' | 'critical' = 'safe';
+      if (bucket.conducted > 0) {
+        if (percentage < 75) {
+          alertLevel = 'critical';
+        } else if (percentage < 80) {
+          alertLevel = 'warning';
+        }
+      }
+
+      overallAttended += bucket.attended;
+      overallConducted += bucket.conducted;
+
+      componentStats.push({
+        key,
+        subjectId: subj.id,
+        subjectName: subj.name,
+        sessionType,
+        attended: bucket.attended,
+        conducted: bucket.conducted,
+        percentage,
+        alertLevel,
+      });
+    }
+  }
+
+  const overallPercentage =
+    overallConducted > 0
+      ? Math.round((overallAttended / overallConducted) * 1000) / 10
+      : 100;
+
+  const notifications = componentStats.filter(
+    (c) => c.alertLevel === 'critical' || c.alertLevel === 'warning'
+  );
+
+  return {
+    overallAttended,
+    overallConducted,
+    overallPercentage,
+    componentStats,
+    notifications,
+    todayRecordsMap,
+    isTodayHoliday: holidays.has(todayISO),
+  };
+}
