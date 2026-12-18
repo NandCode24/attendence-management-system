@@ -8,18 +8,11 @@ import {
 } from '@/lib/bunk-planner';
 import { sql } from '@/lib/db';
 import { getActiveSchedule } from '@/lib/schedule-data';
+import { getTodayISTDateISO } from '@/lib/time-slots';
 
 interface ChatTurn {
   role: 'user' | 'assistant';
   content: string;
-}
-
-function getTodayDateISO(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
 }
 
 function formatPlanFactSheet(plan: BunkPlanContext): string {
@@ -280,7 +273,7 @@ export async function POST(request: Request) {
     reply =
       'You have not set up a timetable yet! Go to the Schedule tab to add your subjects and timings, and then I can help you plan your attendance and bunks.';
   } else {
-    const todayISO = getTodayDateISO();
+    const todayISO = getTodayISTDateISO();
     const summary = await getAttendanceData(semester, subjects, slots, todayISO);
     const plan = await buildBunkPlan(semester, slots, summary, todayISO);
 

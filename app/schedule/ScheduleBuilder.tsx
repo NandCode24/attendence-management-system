@@ -6,6 +6,7 @@ import {
   formatTime12h,
   generateDaySlots,
   getDayName,
+  getTodayISTDateISO,
   type GeneratedSlot,
 } from '@/lib/time-slots';
 import type {
@@ -42,14 +43,6 @@ interface DayTimingState {
 interface SlotAssignment {
   subjectTempId: string;
   sessionType: 'lecture' | 'lab';
-}
-
-function getTodayLocalISO(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
 }
 
 function NumericStepper({
@@ -199,7 +192,7 @@ export function ScheduleBuilder({
     existingSemester?.working_days ?? 5
   );
   const [startDate, setStartDate] = useState<string>(
-    existingSemester?.start_date ?? defaultStartDate ?? getTodayLocalISO()
+    existingSemester?.start_date ?? defaultStartDate ?? getTodayISTDateISO()
   );
   const [endDate, setEndDate] = useState<string>(
     existingSemester?.end_date ?? defaultEndDate ?? ''

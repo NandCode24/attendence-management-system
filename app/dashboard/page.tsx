@@ -5,15 +5,8 @@ import { AppShell } from '@/components/Navbar';
 import { getAttendanceData } from '@/lib/attendance';
 import { getActiveSchedule } from '@/lib/schedule-data';
 import { requireOnboardedUser } from '@/lib/student';
+import { getTodayISTDateISO } from '@/lib/time-slots';
 import { DashboardClient } from './DashboardClient';
-
-function getTodayDateISO(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
 
 async function DashboardContent() {
   const { user, profile } = await requireOnboardedUser();
@@ -45,7 +38,7 @@ async function DashboardContent() {
     );
   }
 
-  const todayISO = getTodayDateISO();
+  const todayISO = getTodayISTDateISO();
   const summary = await getAttendanceData(
     semester,
     subjects,

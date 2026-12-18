@@ -8,6 +8,12 @@ export const DAY_NAMES = [
   'Sunday',
 ] as const;
 
+export function getTodayISTDateISO(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+  }).format(new Date());
+}
+
 export function getDayName(dayOfWeek: number): string {
   return DAY_NAMES[dayOfWeek - 1] ?? 'Day';
 }

@@ -7,15 +7,8 @@ import { AppShell } from '@/components/Navbar';
 import { getAttendanceData, getDayOfWeekFromISO } from '@/lib/attendance';
 import { getActiveSchedule } from '@/lib/schedule-data';
 import { getSessionAndProfile } from '@/lib/student';
+import { getTodayISTDateISO } from '@/lib/time-slots';
 import { TodayAttendanceClient } from './TodayAttendanceClient';
-
-function getTodayDateISO(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
 
 async function HomeContent() {
   const { user, profile } = await getSessionAndProfile();
@@ -56,7 +49,7 @@ async function HomeContent() {
     );
   }
 
-  const todayISO = getTodayDateISO();
+  const todayISO = getTodayISTDateISO();
   const dayOfWeek = getDayOfWeekFromISO(todayISO);
   const todaySlots = slots.filter((s) => s.day_of_week === dayOfWeek);
   const summary = await getAttendanceData(
