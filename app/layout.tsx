@@ -14,8 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Attendance Management System",
-  description: "Student self-service attendance tracker powered by Next.js and Neon",
+  title: "Bunk Management System (BMS)",
+  description:
+    "Student Bunk Management System (BMS) — track your lectures, labs, and 75% attendance requirement",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

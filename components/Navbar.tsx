@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { FloatingAssistantDrawer } from '@/components/AssistantChat';
 import { useTheme } from '@/components/ThemeProvider';
 import { signOutAction } from '@/app/auth/actions';
 
@@ -9,6 +10,7 @@ const NAV_ITEMS = [
   { href: '/', label: 'Today', short: 'Today' },
   { href: '/dashboard', label: 'Dashboard', short: 'Stats' },
   { href: '/schedule', label: 'Schedule', short: 'Schedule' },
+  { href: '/assistant', label: 'Assistant', short: 'Ask BMS' },
   { href: '/profile', label: 'Profile', short: 'Profile' },
 ];
 
@@ -33,6 +35,12 @@ function NavIcon({ href }: { href: string }) {
         <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <circle cx="12" cy="12" r="9" />
           <path d="M12 7v5l3 2" />
+        </svg>
+      );
+    case '/assistant':
+      return (
+        <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
         </svg>
       );
     default:
@@ -60,9 +68,10 @@ export function Navbar({ userName }: { userName?: string | null }) {
               className="flex items-center gap-2.5 text-base font-bold tracking-tight text-white"
             >
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/20 text-xs font-extrabold text-white backdrop-blur-sm">
-                AM
+                BMS
               </span>
-              <span>AttendTrack</span>
+              <span className="sm:hidden">BMS</span>
+              <span className="hidden sm:inline">Bunk Management System</span>
             </Link>
           </div>
 
@@ -112,7 +121,7 @@ export function Navbar({ userName }: { userName?: string | null }) {
       {/* Mobile bottom glass navigation bar */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-white/50 bg-white/85 backdrop-blur-xl md:hidden dark:border-white/10 dark:bg-zinc-950/85"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-white/50 bg-white/85 backdrop-blur-xl md:hidden dark:border-white/10 dark:bg-zinc-950/85"
       >
         {NAV_ITEMS.map((item) => {
           const active =
@@ -123,6 +132,7 @@ export function Navbar({ userName }: { userName?: string | null }) {
             <Link
               key={item.href}
               href={item.href}
+              prefetch={true}
               className={`flex flex-col items-center justify-center gap-0.5 py-2 text-xs font-semibold transition ${
                 active
                   ? 'text-[#2563EB] dark:text-[#60EFFF]'
@@ -169,6 +179,7 @@ export function AppShell({
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch={true}
                   className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
                     active
                       ? 'btn-corporate shadow-sm'
@@ -185,6 +196,7 @@ export function AppShell({
 
         <main className="min-w-0 flex-1">{children}</main>
       </div>
+      {pathname !== '/assistant' && <FloatingAssistantDrawer />}
     </div>
   );
 }

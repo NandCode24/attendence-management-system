@@ -17,7 +17,9 @@ function getTodayDateISO(): string {
 
 async function DashboardContent() {
   const { user, profile } = await requireOnboardedUser();
-  const { semester, subjects, slots } = await getActiveSchedule(user.id);
+  const { semester, subjects, slots, examPeriods } = await getActiveSchedule(
+    user.id
+  );
 
   if (!semester) {
     return (
@@ -44,7 +46,13 @@ async function DashboardContent() {
   }
 
   const todayISO = getTodayDateISO();
-  const summary = await getAttendanceData(semester, subjects, slots, todayISO);
+  const summary = await getAttendanceData(
+    semester,
+    subjects,
+    slots,
+    todayISO,
+    examPeriods
+  );
 
   return (
     <AppShell userName={profile.name}>

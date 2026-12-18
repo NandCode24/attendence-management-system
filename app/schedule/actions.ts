@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { auth } from '@/lib/auth/server';
-import { insertSubjectIntoDepartmentTable } from '@/lib/branches';
+import { insertSubjectIntoDepartmentTable } from '@/lib/department-db';
 import { sql } from '@/lib/db';
 
 export interface SubjectInput {
@@ -30,11 +30,20 @@ export interface SlotInput {
   slotOrder: number;
 }
 
+export interface ExamPeriodInput {
+  examType: 'sessional_1' | 'sessional_2' | 'sessional_3' | 'end_sem';
+  label: string;
+  startDate: string;
+  endDate: string;
+}
+
 export interface SaveSchedulePayload {
   existingSemesterId?: string | null;
   semesterNumber: number;
   workingDays: number;
   startDate: string;
+  endDate?: string | null;
+  examPeriods?: ExamPeriodInput[];
   subjects: SubjectInput[];
   dayConfigs: DayConfigInput[];
   slots: SlotInput[];
@@ -70,6 +79,16 @@ export async function saveScheduleAction(
     return { error: 'Invalid start date format.' };
   }
 
+  const endDate = payload.endDate?.trim() || null;
+  if (endDate) {
+    if (!DATE_RE.test(endDate)) {
+      return { error: 'Invalid end date format.' };
+    }
+    if (endDate <= payload.startDate) {
+      return { error: 'Semester end date must be after start date.' };
+    }
+  }
+
   if (payload.subjects.length === 0 || payload.subjects.length > 30) {
     return { error: 'Please add between 1 and 30 subjects.' };
   }
@@ -94,6 +113,28 @@ export async function saveScheduleAction(
       !TIME_RE.test(dc.endTime)
     ) {
       return { error: 'Invalid day timing configuration.' };
+    }
+  }
+
+  const ALLOWED_EXAM_TYPES = new Set([
+    'sessional_1',
+    'sessional_2',
+    'sessional_3',
+    'end_sem',
+  ]);
+  const validExams = (payload.examPeriods ?? []).filter(
+    (ep) => ep.startDate && ep.endDate
+  );
+  for (const ep of validExams) {
+    if (
+      !ALLOWED_EXAM_TYPES.has(ep.examType) ||
+      !DATE_RE.test(ep.startDate) ||
+      !DATE_RE.test(ep.endDate) ||
+      ep.endDate < ep.startDate
+    ) {
+      return {
+        error: `Invalid date range for ${ep.label}. End date must be on or after start date.`,
+      };
     }
   }
 
@@ -130,7 +171,8 @@ export async function saveScheduleAction(
         name = ${semesterName},
         semester_number = ${semNum},
         working_days = ${payload.workingDays},
-        start_date = ${payload.startDate}::date
+        start_date = ${payload.startDate}::date,
+        end_date = ${endDate}::date
       WHERE id = ${semesterId} AND user_id = ${userId}
     `;
   } else {
@@ -142,19 +184,30 @@ export async function saveScheduleAction(
     `;
 
     const semesterRows = await sql`
-      INSERT INTO semesters (user_id, name, semester_number, working_days, start_date, is_active)
+      INSERT INTO semesters (user_id, name, semester_number, working_days, start_date, end_date, is_active)
       VALUES (
         ${userId},
         ${semesterName},
         ${semNum},
         ${payload.workingDays},
         ${payload.startDate}::date,
+        ${endDate}::date,
         true
       )
       RETURNING id
     `;
     semesterId = semesterRows[0].id as string;
   }
+
+  // Keep student_profiles semester dates in sync
+  await sql`
+    UPDATE student_profiles
+    SET
+      semester_start_date = ${payload.startDate}::date,
+      semester_end_date = ${endDate}::date,
+      updated_at = now()
+    WHERE user_id = ${userId}
+  `;
 
   // Sync subjects (preserve existing UUIDs when updating)
   const existingSubjects = isUpdating
@@ -223,6 +276,24 @@ export async function saveScheduleAction(
         ${dc.endTime},
         ${dc.lunchStart},
         ${dc.lunchEnd}
+      )
+    `;
+  }
+
+  // Sync exam periods
+  if (isUpdating) {
+    await sql`DELETE FROM exam_periods WHERE semester_id = ${semesterId}`;
+  }
+  for (const ep of validExams) {
+    await sql`
+      INSERT INTO exam_periods (semester_id, user_id, exam_type, label, start_date, end_date)
+      VALUES (
+        ${semesterId},
+        ${userId},
+        ${ep.examType},
+        ${ep.label.slice(0, 60)},
+        ${ep.startDate}::date,
+        ${ep.endDate}::date
       )
     `;
   }
@@ -304,10 +375,31 @@ export async function saveScheduleAction(
   redirect('/');
 }
 
-export async function resetSemesterAction(): Promise<{ error?: string }> {
+export async function resetSemesterAction(
+  newStartDate?: string,
+  newEndDate?: string
+): Promise<{ error?: string }> {
   const { data: session } = await auth.getSession();
   if (!session?.user) {
     return { error: 'You must be signed in.' };
+  }
+
+  if (newStartDate && newEndDate) {
+    if (!DATE_RE.test(newStartDate) || !DATE_RE.test(newEndDate)) {
+      return { error: 'Please enter valid semester start and end dates.' };
+    }
+    if (newEndDate <= newStartDate) {
+      return { error: 'Semester end date must be after start date.' };
+    }
+
+    await sql`
+      UPDATE student_profiles
+      SET
+        semester_start_date = ${newStartDate}::date,
+        semester_end_date = ${newEndDate}::date,
+        updated_at = now()
+      WHERE user_id = ${session.user.id}
+    `;
   }
 
   await sql`

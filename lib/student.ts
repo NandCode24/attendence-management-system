@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { auth } from '@/lib/auth/server';
@@ -11,10 +12,12 @@ export interface StudentProfile {
   branch: string;
   year: string;
   referral_source: string;
+  semester_start_date: string | null;
+  semester_end_date: string | null;
   onboarding_completed: boolean;
 }
 
-export async function getSessionAndProfile() {
+export const getSessionAndProfile = cache(async () => {
   await connection();
   const { data: session } = await auth.getSession();
   if (!session?.user) {
@@ -22,7 +25,17 @@ export async function getSessionAndProfile() {
   }
 
   const rows = await sql`
-    SELECT user_id, name, email, course, branch, year, referral_source, onboarding_completed
+    SELECT
+      user_id,
+      name,
+      email,
+      course,
+      branch,
+      year,
+      referral_source,
+      semester_start_date::text AS semester_start_date,
+      semester_end_date::text AS semester_end_date,
+      onboarding_completed
     FROM student_profiles
     WHERE user_id = ${session.user.id}
     LIMIT 1
@@ -30,7 +43,7 @@ export async function getSessionAndProfile() {
 
   const profile = (rows[0] as StudentProfile | undefined) ?? null;
   return { user: session.user, profile };
-}
+});
 
 export async function requireOnboardedUser() {
   const { user, profile } = await getSessionAndProfile();

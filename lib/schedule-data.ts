@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { sql } from '@/lib/db';
 
 export interface SemesterRecord {
@@ -6,6 +7,7 @@ export interface SemesterRecord {
   name: string;
   working_days: number;
   start_date: string;
+  end_date: string | null;
   is_active: boolean;
 }
 
@@ -39,9 +41,27 @@ export interface ScheduleSlotRecord {
   slot_order: number;
 }
 
-export async function getActiveSchedule(userId: string) {
+export type ExamType = 'sessional_1' | 'sessional_2' | 'sessional_3' | 'end_sem';
+
+export interface ExamPeriodRecord {
+  id: string;
+  semester_id: string;
+  exam_type: ExamType;
+  label: string;
+  start_date: string;
+  end_date: string;
+}
+
+export const getActiveSchedule = cache(async (userId: string) => {
   const semesters = await sql`
-    SELECT id, user_id, name, working_days, start_date::text AS start_date, is_active
+    SELECT
+      id,
+      user_id,
+      name,
+      working_days,
+      start_date::text AS start_date,
+      end_date::text AS end_date,
+      is_active
     FROM semesters
     WHERE user_id = ${userId} AND is_active = true
     ORDER BY created_at DESC
@@ -55,10 +75,11 @@ export async function getActiveSchedule(userId: string) {
       subjects: [] as SubjectRecord[],
       dayConfigs: [] as DayConfigRecord[],
       slots: [] as ScheduleSlotRecord[],
+      examPeriods: [] as ExamPeriodRecord[],
     };
   }
 
-  const [subjects, dayConfigs, slots] = await Promise.all([
+  const [subjects, dayConfigs, slots, examPeriods] = await Promise.all([
     sql`
       SELECT id, semester_id, name, has_lecture, has_lab
       FROM subjects
@@ -87,6 +108,18 @@ export async function getActiveSchedule(userId: string) {
       WHERE ss.semester_id = ${semester.id}
       ORDER BY ss.day_of_week ASC, ss.slot_order ASC
     `,
+    sql`
+      SELECT
+        id,
+        semester_id,
+        exam_type,
+        label,
+        start_date::text AS start_date,
+        end_date::text AS end_date
+      FROM exam_periods
+      WHERE semester_id = ${semester.id}
+      ORDER BY start_date ASC
+    `,
   ]);
 
   return {
@@ -94,5 +127,6 @@ export async function getActiveSchedule(userId: string) {
     subjects: subjects as SubjectRecord[],
     dayConfigs: dayConfigs as DayConfigRecord[],
     slots: slots as ScheduleSlotRecord[],
+    examPeriods: examPeriods as ExamPeriodRecord[],
   };
-}
+});

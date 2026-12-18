@@ -39,6 +39,19 @@ export interface AttendanceSummary {
   todayRecordsMap: Record<string, 'present' | 'absent'>;
   isTodayHoliday: boolean;
   defaultHolidayName: string | null;
+  activeExamLabel: string | null;
+}
+
+export function isDateInExamPeriods(
+  dateISO: string,
+  examPeriods: Array<{ label: string; start_date: string; end_date: string }>
+): string | null {
+  for (const ep of examPeriods) {
+    if (dateISO >= ep.start_date && dateISO <= ep.end_date) {
+      return ep.label;
+    }
+  }
+  return null;
 }
 
 export function getDayOfWeekFromISO(dateISO: string): number {
@@ -59,9 +72,14 @@ export async function getAttendanceData(
   semester: SemesterRecord,
   subjects: SubjectRecord[],
   slots: ScheduleSlotRecord[],
-  todayISO: string
+  todayISO: string,
+  preloadedExamPeriods?: Array<{
+    label: string;
+    start_date: string;
+    end_date: string;
+  }>
 ): Promise<AttendanceSummary> {
-  const [attendanceRows, holidayRows] = await Promise.all([
+  const [attendanceRows, holidayRows, examRows] = await Promise.all([
     sql`
       SELECT slot_id, attendance_date::text AS attendance_date, status
       FROM attendance_records
@@ -72,9 +90,21 @@ export async function getAttendanceData(
       FROM holidays
       WHERE semester_id = ${semester.id}
     `,
+    preloadedExamPeriods
+      ? Promise.resolve(preloadedExamPeriods)
+      : sql`
+          SELECT label, start_date::text AS start_date, end_date::text AS end_date
+          FROM exam_periods
+          WHERE semester_id = ${semester.id}
+        `,
   ]);
 
   const records = attendanceRows as AttendanceRecordRow[];
+  const examPeriods = examRows as Array<{
+    label: string;
+    start_date: string;
+    end_date: string;
+  }>;
   const holidays = new Set<string>([
     ...Object.keys(DEFAULT_HOLIDAYS),
     ...(holidayRows as HolidayRow[]).map((h) => h.holiday_date),
@@ -110,17 +140,23 @@ export async function getAttendanceData(
     slotsByDay.set(s.day_of_week, arr);
   }
 
-  // Iterate from semester.start_date up to todayISO
-  if (semester.start_date <= todayISO) {
+  // Iterate from semester.start_date up to min(todayISO, semester.end_date)
+  const effectiveEnd =
+    semester.end_date && semester.end_date < todayISO
+      ? semester.end_date
+      : todayISO;
+
+  if (semester.start_date <= effectiveEnd) {
     let cursor = semester.start_date;
     let guard = 0;
-    while (cursor <= todayISO && guard < 400) {
+    while (cursor <= effectiveEnd && guard < 400) {
       guard++;
       const dow = getDayOfWeekFromISO(cursor);
       const isWorkingDay = dow <= semester.working_days;
       const isHoliday = holidays.has(cursor);
+      const isExamDay = Boolean(isDateInExamPeriods(cursor, examPeriods));
 
-      if (isWorkingDay && !isHoliday) {
+      if (isWorkingDay && !isHoliday && !isExamDay) {
         const daySlots = slotsByDay.get(dow) ?? [];
         for (const slot of daySlots) {
           const key = `${slot.subject_id}-${slot.session_type}`;
@@ -211,5 +247,6 @@ export async function getAttendanceData(
     todayRecordsMap,
     isTodayHoliday: holidays.has(todayISO),
     defaultHolidayName: DEFAULT_HOLIDAYS[todayISO] ?? null,
+    activeExamLabel: isDateInExamPeriods(todayISO, examPeriods),
   };
 }

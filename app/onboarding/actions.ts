@@ -6,6 +6,8 @@ import { sql } from '@/lib/db';
 
 export type OnboardingState = { error: string } | null;
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 export async function completeOnboardingAction(
   _prevState: OnboardingState,
   formData: FormData
@@ -26,6 +28,10 @@ export async function completeOnboardingAction(
     (formData.get('customYearNumber') as string | null)?.trim() ?? '';
   const referralSource =
     (formData.get('referralSource') as string | null)?.trim() ?? '';
+  const semesterStartDate =
+    (formData.get('semesterStartDate') as string | null)?.trim() ?? '';
+  const semesterEndDate =
+    (formData.get('semesterEndDate') as string | null)?.trim() ?? '';
 
   const course = courseChoice === 'Other' ? customCourse : courseChoice;
   const branch = branchChoice === 'Other' ? customBranch : branchChoice;
@@ -36,8 +42,25 @@ export async function completeOnboardingAction(
         : ''
       : yearChoice;
 
-  if (!course || !branch || !year || !referralSource) {
+  if (
+    !course ||
+    !branch ||
+    !year ||
+    !referralSource ||
+    !semesterStartDate ||
+    !semesterEndDate
+  ) {
     return { error: 'Please fill in all fields to complete registration.' };
+  }
+
+  if (!DATE_RE.test(semesterStartDate) || !DATE_RE.test(semesterEndDate)) {
+    return { error: 'Please enter valid semester start and end dates.' };
+  }
+
+  if (semesterEndDate <= semesterStartDate) {
+    return {
+      error: 'Semester end date must be after semester start date.',
+    };
   }
 
   if (
@@ -54,7 +77,8 @@ export async function completeOnboardingAction(
 
   await sql`
     INSERT INTO student_profiles (
-      user_id, name, email, course, branch, year, referral_source, onboarding_completed
+      user_id, name, email, course, branch, year, referral_source,
+      semester_start_date, semester_end_date, onboarding_completed
     )
     VALUES (
       ${session.user.id},
@@ -64,6 +88,8 @@ export async function completeOnboardingAction(
       ${branch},
       ${year},
       ${referralSource},
+      ${semesterStartDate}::date,
+      ${semesterEndDate}::date,
       true
     )
     ON CONFLICT (user_id) DO UPDATE SET
@@ -71,6 +97,8 @@ export async function completeOnboardingAction(
       branch = EXCLUDED.branch,
       year = EXCLUDED.year,
       referral_source = EXCLUDED.referral_source,
+      semester_start_date = EXCLUDED.semester_start_date,
+      semester_end_date = EXCLUDED.semester_end_date,
       onboarding_completed = true,
       updated_at = now()
   `;

@@ -19,6 +19,7 @@ export function TodayAttendanceClient({
   initialRecordsMap,
   initialIsHoliday,
   defaultHolidayName,
+  activeExamLabel,
   notifications,
 }: {
   semester: SemesterRecord;
@@ -28,14 +29,12 @@ export function TodayAttendanceClient({
   initialRecordsMap: Record<string, 'present' | 'absent'>;
   initialIsHoliday: boolean;
   defaultHolidayName?: string | null;
+  activeExamLabel?: string | null;
   notifications: ComponentAttendanceStat[];
 }) {
   const [recordsMap, setRecordsMap] =
     useState<Record<string, 'present' | 'absent'>>(initialRecordsMap);
   const [isHoliday, setIsHoliday] = useState(initialIsHoliday);
-  const [syncState, setSyncState] = useState<
-    'idle' | 'pending' | 'saving' | 'saved'
-  >('idle');
   const [isHolidayPending, startHolidayTransition] = useTransition();
 
   const pendingUpdatesRef = useRef<Map<string, boolean>>(new Map());
@@ -51,17 +50,12 @@ export function TodayAttendanceClient({
     if (entries.length === 0) return;
 
     pendingUpdatesRef.current.clear();
-    setSyncState('saving');
 
     await saveBatchAttendanceAction(
       semester.id,
       todayISO,
       entries.map(([slotId, attended]) => ({ slotId, attended }))
     );
-
-    if (pendingUpdatesRef.current.size === 0) {
-      setSyncState('saved');
-    }
   }
 
   useEffect(() => {
@@ -83,6 +77,7 @@ export function TodayAttendanceClient({
   }, [semester.id, todayISO]);
 
   const isOffDay = dayOfWeek > semester.working_days;
+  const isNonLectureDay = isHoliday || Boolean(activeExamLabel);
   const todayKeys = new Set(
     todaySlots.map((s) => `${s.subject_id}-${s.session_type}`)
   );
@@ -103,7 +98,6 @@ export function TodayAttendanceClient({
     });
 
     pendingUpdatesRef.current.set(slotId, checked);
-    setSyncState('pending');
 
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
@@ -212,9 +206,14 @@ export function TodayAttendanceClient({
         </div>
       ) : (
         <>
-          {isHoliday && (
+          {isNonLectureDay && (
             <div className="glass-card rounded-xl border-l-4 border-l-[#2563EB] px-4 py-3 text-sm text-slate-800 dark:text-zinc-200">
-              {defaultHolidayName ? (
+              {activeExamLabel ? (
+                <>
+                  Today is during <strong>{activeExamLabel}</strong>. Regular
+                  lectures and labs are excluded from attendance today.
+                </>
+              ) : defaultHolidayName ? (
                 <>
                   Today is a default holiday (
                   <strong>{defaultHolidayName}</strong>). No attendance will be
@@ -229,34 +228,10 @@ export function TodayAttendanceClient({
             </div>
           )}
 
-          {/* Sync Status Bar */}
-          {todaySlots.length > 0 && !isHoliday && (
-            <div className="flex items-center justify-between text-xs text-slate-600 dark:text-zinc-400">
-              <span>
-                Check all classes you attended — changes save automatically.
-              </span>
-              <div className="flex items-center gap-2">
-                {syncState === 'pending' && (
-                  <button
-                    type="button"
-                    onClick={() => void flushPendingAttendance()}
-                    className="btn-corporate rounded-lg px-2.5 py-1 font-medium shadow-xs"
-                  >
-                    Save now
-                  </button>
-                )}
-                {syncState === 'saving' && (
-                  <span className="flex items-center gap-1.5 font-medium text-[#2563EB] dark:text-[#60EFFF]">
-                    <ButtonSpinner /> Saving...
-                  </span>
-                )}
-                {syncState === 'saved' && (
-                  <span className="badge-present rounded-full px-2.5 py-0.5 font-semibold">
-                    Saved
-                  </span>
-                )}
-              </div>
-            </div>
+          {todaySlots.length > 0 && !isNonLectureDay && (
+            <p className="text-xs text-slate-600 dark:text-zinc-400">
+              Check off the classes you attended today.
+            </p>
           )}
 
           {todaySlots.length === 0 ? (
@@ -279,7 +254,7 @@ export function TodayAttendanceClient({
                   <label
                     key={slot.id}
                     className={`glass-card flex cursor-pointer items-center justify-between gap-3 rounded-2xl p-4 transition select-none ${
-                      isHoliday
+                      isNonLectureDay
                         ? 'cursor-not-allowed opacity-60'
                         : isPresent
                           ? 'ring-2 ring-[#059669]/60'
@@ -289,7 +264,7 @@ export function TodayAttendanceClient({
                     <div className="flex items-center gap-3.5">
                       <input
                         type="checkbox"
-                        disabled={isHoliday}
+                        disabled={isNonLectureDay}
                         checked={isPresent}
                         onChange={(e) =>
                           handleCheckSlot(slot.id, e.target.checked)
@@ -322,18 +297,20 @@ export function TodayAttendanceClient({
 
                     <span
                       className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${
-                        isHoliday
+                        isNonLectureDay
                           ? 'bg-slate-200 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400'
                           : isPresent
                             ? 'badge-present shadow-xs'
                             : 'badge-warning shadow-xs'
                       }`}
                     >
-                      {isHoliday
-                        ? 'Holiday'
-                        : isPresent
-                          ? 'Present'
-                          : 'Pending'}
+                      {activeExamLabel
+                        ? activeExamLabel
+                        : isHoliday
+                          ? 'Holiday'
+                          : isPresent
+                            ? 'Present'
+                            : 'Pending'}
                     </span>
                   </label>
                 );
@@ -342,7 +319,7 @@ export function TodayAttendanceClient({
           )}
 
           {/* Holiday Toggle at Bottom */}
-          {!defaultHolidayName && (
+          {!defaultHolidayName && !activeExamLabel && (
             <div className="glass-card mt-2 flex items-center justify-between gap-4 rounded-2xl px-5 py-4">
               <div>
                 <p className="text-sm font-semibold text-slate-900 dark:text-zinc-100">

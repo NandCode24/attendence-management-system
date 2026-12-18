@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useTransition } from 'react';
+import { useActionState, useState, useTransition } from 'react';
 import { ButtonSpinner } from '@/components/Loader';
 import { ProgramBranchFields } from '@/components/ProgramBranchFields';
 import type { StudentProfile } from '@/lib/student';
@@ -19,17 +19,29 @@ export function ProfileForm({
     null
   );
   const [isResetPending, startResetTransition] = useTransition();
+  const [showResetPanel, setShowResetPanel] = useState(false);
+  const [newStartDate, setNewStartDate] = useState('');
+  const [newEndDate, setNewEndDate] = useState('');
+  const [resetError, setResetError] = useState<string | null>(null);
 
-  function handleResetSemester() {
-    if (
-      !window.confirm(
-        'Reset your current semester schedule and start fresh? This will archive your current schedule so you can set up a new semester.'
-      )
-    ) {
+  function handleConfirmReset(e: React.FormEvent) {
+    e.preventDefault();
+    setResetError(null);
+
+    if (!newStartDate || !newEndDate) {
+      setResetError('Please enter both new semester start and end dates.');
       return;
     }
+    if (newEndDate <= newStartDate) {
+      setResetError('Semester end date must be after semester start date.');
+      return;
+    }
+
     startResetTransition(async () => {
-      await resetSemesterAction();
+      const res = await resetSemesterAction(newStartDate, newEndDate);
+      if (res?.error) {
+        setResetError(res.error);
+      }
     });
   }
 
@@ -104,22 +116,98 @@ export function ProfileForm({
           Semester Management
         </h2>
         <p className="mt-1 text-xs text-slate-600 dark:text-zinc-400">
-          Starting a new semester? Reset your current timetable here so you can
-          set up a fresh schedule.
+          Starting a new semester? Reset your current timetable and set your new
+          semester start and end dates.
         </p>
-        <button
-          type="button"
-          disabled={!hasActiveSchedule || isResetPending}
-          onClick={handleResetSemester}
-          className="badge-absent mt-4 flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {isResetPending && <ButtonSpinner />}
-          {isResetPending
-            ? 'Resetting Schedule...'
-            : hasActiveSchedule
+
+        {!showResetPanel ? (
+          <button
+            type="button"
+            disabled={!hasActiveSchedule}
+            onClick={() => {
+              setResetError(null);
+              setShowResetPanel(true);
+            }}
+            className="badge-absent mt-4 flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {hasActiveSchedule
               ? 'Reset Schedule for New Semester'
               : 'No Active Schedule to Reset'}
-        </button>
+          </button>
+        ) : (
+          <form
+            onSubmit={handleConfirmReset}
+            className="mt-4 flex flex-col gap-4 rounded-2xl border border-red-300/60 bg-red-50/60 p-4 dark:border-red-900/50 dark:bg-red-950/20"
+          >
+            <p className="text-xs font-semibold text-red-800 dark:text-red-300">
+              Enter your new semester dates to archive the current timetable and
+              start fresh:
+            </p>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="newSemStart"
+                  className="text-xs font-medium text-slate-700 dark:text-zinc-300"
+                >
+                  New Semester Start Date
+                </label>
+                <input
+                  id="newSemStart"
+                  type="date"
+                  required
+                  value={newStartDate}
+                  onChange={(e) => setNewStartDate(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="newSemEnd"
+                  className="text-xs font-medium text-slate-700 dark:text-zinc-300"
+                >
+                  New Semester End Date
+                </label>
+                <input
+                  id="newSemEnd"
+                  type="date"
+                  required
+                  value={newEndDate}
+                  onChange={(e) => setNewEndDate(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                />
+              </div>
+            </div>
+
+            {resetError && (
+              <p className="text-xs font-semibold text-red-700 dark:text-red-400">
+                {resetError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={isResetPending}
+                className="badge-absent flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold shadow-xs transition hover:brightness-105 disabled:opacity-60"
+              >
+                {isResetPending && <ButtonSpinner />}
+                {isResetPending
+                  ? 'Resetting...'
+                  : 'Confirm Reset & Set New Schedule'}
+              </button>
+              <button
+                type="button"
+                disabled={isResetPending}
+                onClick={() => setShowResetPanel(false)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

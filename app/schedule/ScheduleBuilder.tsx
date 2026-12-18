@@ -10,11 +10,24 @@ import {
 } from '@/lib/time-slots';
 import type {
   DayConfigRecord,
+  ExamPeriodRecord,
+  ExamType,
   ScheduleSlotRecord,
   SemesterRecord,
   SubjectRecord,
 } from '@/lib/schedule-data';
-import { saveScheduleAction, type SubjectInput } from './actions';
+import {
+  saveScheduleAction,
+  type ExamPeriodInput,
+  type SubjectInput,
+} from './actions';
+
+const DEFAULT_EXAM_SLOTS: { examType: ExamType; label: string }[] = [
+  { examType: 'sessional_1', label: 'Sessional 1' },
+  { examType: 'sessional_2', label: 'Sessional 2' },
+  { examType: 'sessional_3', label: 'Sessional 3' },
+  { examType: 'end_sem', label: 'End Semester Exam' },
+];
 
 interface DayTimingState {
   dayOfWeek: number;
@@ -93,11 +106,17 @@ export function ScheduleBuilder({
   existingSubjects,
   existingDayConfigs,
   existingSlots,
+  existingExamPeriods = [],
+  defaultStartDate,
+  defaultEndDate,
 }: {
   existingSemester: SemesterRecord | null;
   existingSubjects: SubjectRecord[];
   existingDayConfigs: DayConfigRecord[];
   existingSlots: ScheduleSlotRecord[];
+  existingExamPeriods?: ExamPeriodRecord[];
+  defaultStartDate?: string | null;
+  defaultEndDate?: string | null;
 }) {
   const [isEditing, setIsEditing] = useState(!existingSemester);
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -111,7 +130,23 @@ export function ScheduleBuilder({
     existingSemester?.working_days ?? 5
   );
   const [startDate, setStartDate] = useState<string>(
-    existingSemester?.start_date ?? getTodayLocalISO()
+    existingSemester?.start_date ?? defaultStartDate ?? getTodayLocalISO()
+  );
+  const [endDate, setEndDate] = useState<string>(
+    existingSemester?.end_date ?? defaultEndDate ?? ''
+  );
+  const [examPeriods, setExamPeriods] = useState<ExamPeriodInput[]>(() =>
+    DEFAULT_EXAM_SLOTS.map((slot) => {
+      const found = existingExamPeriods.find(
+        (ep) => ep.exam_type === slot.examType
+      );
+      return {
+        examType: slot.examType,
+        label: slot.label,
+        startDate: found?.start_date ?? '',
+        endDate: found?.end_date ?? '',
+      };
+    })
   );
   const [subjects, setSubjects] = useState<SubjectInput[]>(() =>
     existingSubjects.length > 0
@@ -295,10 +330,40 @@ export function ScheduleBuilder({
     });
   }
 
+  function updateExamPeriod(
+    examType: ExamType,
+    field: 'startDate' | 'endDate',
+    value: string
+  ) {
+    setExamPeriods((prev) =>
+      prev.map((ep) =>
+        ep.examType === examType ? { ...ep, [field]: value } : ep
+      )
+    );
+  }
+
   function validateStep1(): boolean {
     if (semesterNumber < 1 || semesterNumber > 12) {
       setError('Semester number must be between 1 and 12.');
       return false;
+    }
+    if (!startDate || !endDate) {
+      setError('Please enter both Semester Start Date and Semester End Date.');
+      return false;
+    }
+    if (endDate <= startDate) {
+      setError('Semester end date must be after semester start date.');
+      return false;
+    }
+    for (const ep of examPeriods) {
+      if (!ep.startDate || !ep.endDate) {
+        setError(`Please enter both Start and End dates for ${ep.label}.`);
+        return false;
+      }
+      if (ep.endDate < ep.startDate) {
+        setError(`${ep.label} end date must be on or after start date.`);
+        return false;
+      }
     }
     const validSubjects = subjects.filter((s) => s.name.trim().length > 0);
     if (validSubjects.length === 0) {
@@ -381,6 +446,8 @@ export function ScheduleBuilder({
         semesterNumber,
         workingDays,
         startDate,
+        endDate: endDate || null,
+        examPeriods: examPeriods.filter((ep) => ep.startDate && ep.endDate),
         subjects,
         dayConfigs: dayTimings.map((d) => ({
           dayOfWeek: d.dayOfWeek,
@@ -413,7 +480,20 @@ export function ScheduleBuilder({
               {existingSemester.working_days} working days/week (Mon–
               {getDayName(existingSemester.working_days)}) · Started{' '}
               {existingSemester.start_date}
+              {existingSemester.end_date ? ` to ${existingSemester.end_date}` : ''}
             </p>
+            {existingExamPeriods.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {existingExamPeriods.map((ep) => (
+                  <span
+                    key={ep.id}
+                    className="badge-warning rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                  >
+                    {ep.label}: {ep.start_date} to {ep.end_date}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
           <button
             type="button"
@@ -553,7 +633,7 @@ export function ScheduleBuilder({
       {/* STEP 1: Working Days, Semester Number & Subjects */}
       {step === 1 && (
         <div className="glass-card flex flex-col gap-6 rounded-2xl p-5 sm:p-6">
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="flex flex-col gap-1.5">
               <label className="text-sm font-medium text-slate-800 dark:text-zinc-200">
                 Semester Number (1–12)
@@ -594,14 +674,76 @@ export function ScheduleBuilder({
 
             <div className="flex flex-col gap-1.5">
               <label className="text-sm font-medium text-slate-800 dark:text-zinc-200">
-                Tracking Start Date
+                Semester Start Date
               </label>
               <input
                 type="date"
+                required
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
                 className="rounded-xl border border-slate-300 bg-white/90 px-3 py-2.5 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-950/80 dark:text-zinc-100"
               />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-sm font-medium text-slate-800 dark:text-zinc-200">
+                Semester End Date
+              </label>
+              <input
+                type="date"
+                required
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="rounded-xl border border-slate-300 bg-white/90 px-3 py-2.5 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-950/80 dark:text-zinc-100"
+              />
+            </div>
+          </div>
+
+          {/* 3 Sessionals & End Sem Exam Dates */}
+          <div className="border-t border-slate-200/70 pt-5 dark:border-zinc-800">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-100">
+                Exam Schedule (3 Sessionals &amp; End Semester)
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
+                Regular lectures and labs are automatically excluded during
+                these exam dates so your 75% math stays accurate.
+              </p>
+            </div>
+
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {examPeriods.map((ep) => (
+                <div
+                  key={ep.examType}
+                  className="flex flex-col gap-2 rounded-xl border border-white/60 bg-white/60 p-3 dark:border-zinc-800 dark:bg-zinc-950/60"
+                >
+                  <p className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                    {ep.label}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="date"
+                      required
+                      aria-label={`${ep.label} start date`}
+                      value={ep.startDate}
+                      onChange={(e) =>
+                        updateExamPeriod(ep.examType, 'startDate', e.target.value)
+                      }
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+                    <input
+                      type="date"
+                      required
+                      aria-label={`${ep.label} end date`}
+                      value={ep.endDate}
+                      onChange={(e) =>
+                        updateExamPeriod(ep.examType, 'endDate', e.target.value)
+                      }
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
 
