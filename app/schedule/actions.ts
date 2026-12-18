@@ -372,7 +372,54 @@ export async function saveScheduleAction(
   revalidatePath('/dashboard');
   revalidatePath('/schedule');
   revalidatePath('/profile');
+  revalidatePath('/assistant');
   redirect('/');
+}
+
+export async function updateSemesterDatesAction(
+  semesterId: string,
+  startDate: string,
+  endDate: string
+): Promise<{ error?: string; success?: string }> {
+  const { data: session } = await auth.getSession();
+  if (!session?.user) {
+    return { error: 'You must be signed in.' };
+  }
+
+  if (!DATE_RE.test(startDate) || !DATE_RE.test(endDate)) {
+    return { error: 'Please enter valid semester start and end dates.' };
+  }
+
+  if (endDate <= startDate) {
+    return { error: 'Semester end date must be after start date.' };
+  }
+
+  const userId = session.user.id;
+
+  await sql`
+    UPDATE semesters
+    SET
+      start_date = ${startDate}::date,
+      end_date = ${endDate}::date
+    WHERE id = ${semesterId} AND user_id = ${userId}
+  `;
+
+  await sql`
+    UPDATE student_profiles
+    SET
+      semester_start_date = ${startDate}::date,
+      semester_end_date = ${endDate}::date,
+      updated_at = now()
+    WHERE user_id = ${userId}
+  `;
+
+  revalidatePath('/');
+  revalidatePath('/dashboard');
+  revalidatePath('/schedule');
+  revalidatePath('/profile');
+  revalidatePath('/assistant');
+
+  return { success: 'Semester dates updated.' };
 }
 
 export async function resetSemesterAction(
