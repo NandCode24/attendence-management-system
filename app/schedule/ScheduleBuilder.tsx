@@ -51,6 +51,70 @@ function getTodayLocalISO(): string {
   return `${y}-${m}-${d}`;
 }
 
+function NumericStepper({
+  value,
+  min,
+  max,
+  ariaLabel,
+  onChange,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  ariaLabel: string;
+  onChange: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  function step(delta: number) {
+    const next = Math.max(min, Math.min(max, value + delta));
+    setDraft(null);
+    onChange(next);
+  }
+
+  return (
+    <div className="flex items-center overflow-hidden rounded-xl border border-slate-300 bg-white/90 dark:border-zinc-700 dark:bg-zinc-950/80">
+      <button
+        type="button"
+        aria-label={`Decrease ${ariaLabel}`}
+        disabled={value <= min}
+        onClick={() => step(-1)}
+        className="flex h-10 w-11 shrink-0 items-center justify-center border-r border-slate-200 text-base font-bold text-slate-700 transition hover:bg-slate-100 active:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-800"
+      >
+        −
+      </button>
+      <input
+        type="text"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        aria-label={ariaLabel}
+        value={draft ?? String(value)}
+        onChange={(e) => {
+          const digits = e.target.value.replace(/\D/g, '');
+          if (digits === '') {
+            setDraft('');
+            return;
+          }
+          const clamped = Math.max(min, Math.min(max, Number(digits)));
+          setDraft(String(clamped));
+          onChange(clamped);
+        }}
+        onBlur={() => setDraft(null)}
+        className="h-10 w-full min-w-0 bg-transparent px-2 text-center text-sm font-semibold text-slate-900 outline-none dark:text-zinc-100"
+      />
+      <button
+        type="button"
+        aria-label={`Increase ${ariaLabel}`}
+        disabled={value >= max}
+        onClick={() => step(1)}
+        className="flex h-10 w-11 shrink-0 items-center justify-center border-l border-slate-200 text-base font-bold text-slate-700 transition hover:bg-slate-100 active:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-800"
+      >
+        +
+      </button>
+    </div>
+  );
+}
+
 function buildDefaultTimings(workingDays: number): DayTimingState[] {
   return Array.from({ length: workingDays }, (_, idx) => ({
     dayOfWeek: idx + 1,
@@ -638,18 +702,12 @@ export function ScheduleBuilder({
               <label className="text-sm font-medium text-slate-800 dark:text-zinc-200">
                 Semester Number (1–12)
               </label>
-              <input
-                type="number"
+              <NumericStepper
+                value={semesterNumber}
                 min={1}
                 max={12}
-                required
-                value={semesterNumber}
-                onChange={(e) =>
-                  setSemesterNumber(
-                    Math.max(1, Math.min(12, Number(e.target.value) || 1))
-                  )
-                }
-                className="rounded-xl border border-slate-300 bg-white/90 px-3 py-2.5 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-950/80 dark:text-zinc-100"
+                ariaLabel="Semester Number"
+                onChange={setSemesterNumber}
               />
             </div>
 
@@ -657,15 +715,12 @@ export function ScheduleBuilder({
               <label className="text-sm font-medium text-slate-800 dark:text-zinc-200">
                 Working Days / Week (1–7)
               </label>
-              <input
-                type="number"
+              <NumericStepper
+                value={workingDays}
                 min={1}
                 max={7}
-                value={workingDays}
-                onChange={(e) =>
-                  handleWorkingDaysChange(Number(e.target.value) || 5)
-                }
-                className="rounded-xl border border-slate-300 bg-white/90 px-3 py-2.5 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-950/80 dark:text-zinc-100"
+                ariaLabel="Working Days per Week"
+                onChange={handleWorkingDaysChange}
               />
               <span className="text-xs text-slate-500 dark:text-zinc-400">
                 Mon to {getDayName(workingDays)}
