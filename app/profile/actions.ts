@@ -3,7 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { auth } from '@/lib/auth/server';
+import type { AdminTemplateRecord } from '@/lib/admin-data';
 import { sql } from '@/lib/db';
+import { applyTemplateToSemester } from '@/lib/template-sync';
 
 export type ProfileActionState = {
   error?: string;
@@ -29,6 +31,10 @@ export async function updateProfileAction(
   const yearChoice = (formData.get('year') as string | null)?.trim() ?? '';
   const customYearNum =
     (formData.get('customYearNumber') as string | null)?.trim() ?? '';
+  const division =
+    (formData.get('division') as string | null)?.trim() ?? '';
+  const batch =
+    (formData.get('batch') as string | null)?.trim() ?? '';
 
   const course = courseChoice === 'Other' ? customCourse : courseChoice;
   const branch = branchChoice === 'Other' ? customBranch : branchChoice;
@@ -43,7 +49,14 @@ export async function updateProfileAction(
     return { error: 'All fields are required.' };
   }
 
-  if (name.length > 100 || course.length > 100 || branch.length > 100 || year.length > 30) {
+  if (
+    name.length > 100 ||
+    course.length > 100 ||
+    branch.length > 100 ||
+    year.length > 30 ||
+    division.length > 30 ||
+    batch.length > 20
+  ) {
     return { error: 'Input length exceeds allowed limit.' };
   }
 
@@ -54,12 +67,56 @@ export async function updateProfileAction(
       course = ${course},
       branch = ${branch},
       year = ${year},
+      division = ${division},
+      batch = ${batch},
       updated_at = now()
     WHERE user_id = ${session.user.id}
   `;
 
+  // If the student selected a Division & Batch that has an admin template and an active semester, sync it
+  if (division && batch) {
+    const [tplRows, semRows] = await Promise.all([
+      sql`
+        SELECT
+          semester_number, working_days, semester_end_date::text AS semester_end_date,
+          exam_periods, subjects, day_configs, slots
+        FROM admin_timetable_templates
+        WHERE is_active = true
+          AND course = ${course}
+          AND branch = ${branch}
+          AND year = ${year}
+          AND division = ${division}
+          AND batch = ${batch}
+        LIMIT 1
+      `,
+      sql`
+        SELECT id FROM semesters
+        WHERE user_id = ${session.user.id} AND is_active = true
+        ORDER BY created_at DESC
+        LIMIT 1
+      `,
+    ]);
+
+    const tpl = tplRows[0] as AdminTemplateRecord | undefined;
+    const activeSem = semRows[0] as { id: string } | undefined;
+    if (tpl && activeSem) {
+      await applyTemplateToSemester(session.user.id, activeSem.id, {
+        semesterNumber: tpl.semester_number,
+        workingDays: tpl.working_days,
+        semesterEndDate: tpl.semester_end_date,
+        examPeriods: tpl.exam_periods,
+        subjects: tpl.subjects,
+        dayConfigs: tpl.day_configs,
+        slots: tpl.slots,
+      });
+    }
+  }
+
   revalidatePath('/profile');
   revalidatePath('/');
+  revalidatePath('/dashboard');
+  revalidatePath('/schedule');
+  revalidatePath('/assistant');
   return { success: 'Profile updated successfully.' };
 }
 

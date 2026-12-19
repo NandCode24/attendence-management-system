@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import type { DivisionBatchMap } from '@/lib/admin-data';
 import {
   COURSE_CATALOG,
   FACULTY_NAMES,
@@ -13,10 +14,16 @@ export function ProgramBranchFields({
   initialCourse = '',
   initialBranch = '',
   initialYear = '',
+  initialDivision = '',
+  initialBatch = '',
+  divisionBatchMap,
 }: {
   initialCourse?: string;
   initialBranch?: string;
   initialYear?: string;
+  initialDivision?: string;
+  initialBatch?: string;
+  divisionBatchMap?: DivisionBatchMap;
 }) {
   const isKnownCourse =
     Boolean(initialCourse) &&
@@ -55,6 +62,22 @@ export function ProgramBranchFields({
   );
   const parsedCustomYear = initialYear.replace(/^Year\s+/i, '');
 
+  const profileKey = `${selectedCourse}||${selectedBranch}||${selectedYear}`;
+  const availableDivisionsMap = divisionBatchMap?.byProfileKey[profileKey] ?? {};
+  const availableDivisions = Object.keys(availableDivisionsMap);
+
+  const [selectedDivision, setSelectedDivision] = useState(
+    initialDivision && availableDivisions.includes(initialDivision)
+      ? initialDivision
+      : ''
+  );
+  const availableBatches = selectedDivision
+    ? availableDivisionsMap[selectedDivision] ?? []
+    : [];
+  const [selectedBatch, setSelectedBatch] = useState(
+    initialBatch && availableBatches.includes(initialBatch) ? initialBatch : ''
+  );
+
   function handleCourseChange(nextCourse: string) {
     setSelectedCourse(nextCourse);
     const nextBranches = getBranchesForCourse(nextCourse);
@@ -66,6 +89,8 @@ export function ProgramBranchFields({
     } else {
       setSelectedBranch('');
     }
+    setSelectedDivision('');
+    setSelectedBatch('');
   }
 
   return (
@@ -140,7 +165,11 @@ export function ProgramBranchFields({
           required
           disabled={!selectedCourse}
           value={selectedBranch}
-          onChange={(e) => setSelectedBranch(e.target.value)}
+          onChange={(e) => {
+            setSelectedBranch(e.target.value);
+            setSelectedDivision('');
+            setSelectedBatch('');
+          }}
           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-indigo-600 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-indigo-400"
         >
           <option value="" disabled>
@@ -189,7 +218,11 @@ export function ProgramBranchFields({
           name="year"
           required
           value={selectedYear}
-          onChange={(e) => setSelectedYear(e.target.value)}
+          onChange={(e) => {
+            setSelectedYear(e.target.value);
+            setSelectedDivision('');
+            setSelectedBatch('');
+          }}
           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-indigo-600 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-indigo-400"
         >
           <option value="" disabled>
@@ -232,6 +265,78 @@ export function ProgramBranchFields({
             ))}
           </select>
         </div>
+      )}
+
+      {availableDivisions.length > 0 ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="division"
+              className="text-sm font-medium text-slate-800 dark:text-zinc-200"
+            >
+              Division
+            </label>
+            <select
+              id="division"
+              name="division"
+              required
+              value={selectedDivision}
+              onChange={(e) => {
+                setSelectedDivision(e.target.value);
+                setSelectedBatch('');
+              }}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-indigo-600 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-indigo-400"
+            >
+              <option value="" disabled>
+                Select division
+              </option>
+              {availableDivisions.map((div) => (
+                <option key={div} value={div}>
+                  Division {div}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="batch"
+              className="text-sm font-medium text-slate-800 dark:text-zinc-200"
+            >
+              Batch
+            </label>
+            <select
+              id="batch"
+              name="batch"
+              required
+              disabled={!selectedDivision}
+              value={selectedBatch}
+              onChange={(e) => setSelectedBatch(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-indigo-600 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-indigo-400"
+            >
+              <option value="" disabled>
+                {selectedDivision ? 'Select batch' : 'Select division first'}
+              </option>
+              {availableBatches.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      ) : (
+        selectedCourse &&
+        selectedBranch &&
+        selectedYear && (
+          <p className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-600 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-400">
+            Division &amp; Batch: No division schedules published by admin for{' '}
+            <strong className="text-slate-800 dark:text-zinc-200">
+              {selectedBranch} ({selectedYear})
+            </strong>{' '}
+            yet.
+          </p>
+        )
       )}
     </>
   );

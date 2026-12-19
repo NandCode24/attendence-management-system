@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import type { AdminTemplateRecord } from '@/lib/admin-data';
 import { ButtonSpinner } from '@/components/Loader';
 import {
   formatTime12h,
@@ -167,6 +168,9 @@ export function ScheduleBuilder({
   existingExamPeriods = [],
   defaultStartDate,
   defaultEndDate,
+  defaultDivision = '',
+  defaultBatch = '',
+  adminTemplates = [],
 }: {
   existingSemester: SemesterRecord | null;
   existingSubjects: SubjectRecord[];
@@ -175,7 +179,17 @@ export function ScheduleBuilder({
   existingExamPeriods?: ExamPeriodRecord[];
   defaultStartDate?: string | null;
   defaultEndDate?: string | null;
+  defaultDivision?: string;
+  defaultBatch?: string;
+  adminTemplates?: AdminTemplateRecord[];
 }) {
+  const initialTemplate =
+    !existingSemester && defaultDivision && defaultBatch
+      ? adminTemplates.find(
+          (t) => t.division === defaultDivision && t.batch === defaultBatch
+        ) ?? null
+      : null;
+
   const [isEditing, setIsEditing] = useState(!existingSemester);
   const [isEditingDates, setIsEditingDates] = useState(false);
   const [datesError, setDatesError] = useState<string | null>(null);
@@ -184,29 +198,56 @@ export function ScheduleBuilder({
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [selectedDivision, setSelectedDivision] = useState(defaultDivision);
+  const [selectedBatch, setSelectedBatch] = useState(defaultBatch);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
+    initialTemplate?.id ?? ''
+  );
+
+  const availableDivisions = Array.from(
+    new Set(adminTemplates.map((t) => t.division))
+  );
+  const availableBatchesForDiv = selectedDivision
+    ? Array.from(
+        new Set(
+          adminTemplates
+            .filter((t) => t.division === selectedDivision)
+            .map((t) => t.batch)
+        )
+      )
+    : [];
 
   const [semesterNumber, setSemesterNumber] = useState<number>(
-    parseSemesterNumber(existingSemester?.name)
+    initialTemplate?.semester_number ?? parseSemesterNumber(existingSemester?.name)
   );
   const [workingDays, setWorkingDays] = useState<number>(
-    existingSemester?.working_days ?? 5
+    existingSemester?.working_days ?? initialTemplate?.working_days ?? 5
   );
   const [startDate, setStartDate] = useState<string>(
     existingSemester?.start_date ?? defaultStartDate ?? getTodayISTDateISO()
   );
   const [endDate, setEndDate] = useState<string>(
-    existingSemester?.end_date ?? defaultEndDate ?? ''
+    existingSemester?.end_date ??
+      initialTemplate?.semester_end_date ??
+      defaultEndDate ??
+      ''
   );
   const [examPeriods, setExamPeriods] = useState<ExamPeriodInput[]>(() =>
     DEFAULT_EXAM_SLOTS.map((slot) => {
-      const found = existingExamPeriods.find(
-        (ep) => ep.exam_type === slot.examType
-      );
+      const found =
+        existingExamPeriods.find((ep) => ep.exam_type === slot.examType) ??
+        initialTemplate?.exam_periods.find((ep) => ep.examType === slot.examType);
+      const start =
+        found && 'start_date' in found
+          ? found.start_date
+          : found?.startDate ?? '';
+      const end =
+        found && 'end_date' in found ? found.end_date : found?.endDate ?? '';
       return {
         examType: slot.examType,
         label: slot.label,
-        startDate: found?.start_date ?? '',
-        endDate: found?.end_date ?? '',
+        startDate: start,
+        endDate: end,
       };
     })
   );
@@ -218,14 +259,16 @@ export function ScheduleBuilder({
           hasLecture: s.has_lecture,
           hasLab: s.has_lab,
         }))
-      : [
-          {
-            tempId: 'subj-1',
-            name: '',
-            hasLecture: true,
-            hasLab: false,
-          },
-        ]
+      : initialTemplate && initialTemplate.subjects.length > 0
+        ? initialTemplate.subjects
+        : [
+            {
+              tempId: 'subj-1',
+              name: '',
+              hasLecture: true,
+              hasLab: false,
+            },
+          ]
   );
 
   const [dayTimings, setDayTimings] = useState<DayTimingState[]>(() => {
@@ -239,13 +282,139 @@ export function ScheduleBuilder({
         lunchEnd: dc.lunch_end ?? '13:15',
       }));
     }
+    if (initialTemplate && initialTemplate.day_configs.length > 0) {
+      return initialTemplate.day_configs.map((dc) => ({
+        dayOfWeek: dc.dayOfWeek,
+        startTime: dc.startTime,
+        endTime: dc.endTime,
+        hasLunch: Boolean(dc.lunchStart && dc.lunchEnd),
+        lunchStart: dc.lunchStart ?? '12:45',
+        lunchEnd: dc.lunchEnd ?? '13:30',
+      }));
+    }
     return buildDefaultTimings(5);
   });
 
   // Pre-populated from existingSlots so editing doesn't rewrite from scratch!
   const [assignments, setAssignments] = useState<Record<string, SlotAssignment>>(
-    () => buildInitialAssignments(existingDayConfigs, existingSlots)
+    () => {
+      if (existingSlots.length > 0) {
+        return buildInitialAssignments(existingDayConfigs, existingSlots);
+      }
+      if (initialTemplate) {
+        const map: Record<string, SlotAssignment> = {};
+        for (const s of initialTemplate.slots) {
+          map[`${s.dayOfWeek}-${s.slotOrder}`] = {
+            subjectTempId: s.subjectTempId,
+            sessionType: s.sessionType,
+          };
+        }
+        return map;
+      }
+      return {};
+    }
   );
+
+  function applyAdminTemplate(templateId: string) {
+    setSelectedTemplateId(templateId);
+    const tpl = adminTemplates.find((t) => t.id === templateId);
+    if (!tpl) return;
+    setSemesterNumber(tpl.semester_number);
+    setWorkingDays(tpl.working_days);
+    if (tpl.semester_end_date) {
+      setEndDate(tpl.semester_end_date);
+    }
+    if (tpl.subjects.length > 0) {
+      setSubjects(tpl.subjects);
+    }
+    if (tpl.day_configs.length > 0) {
+      setDayTimings(
+        tpl.day_configs.map((dc) => ({
+          dayOfWeek: dc.dayOfWeek,
+          startTime: dc.startTime,
+          endTime: dc.endTime,
+          hasLunch: Boolean(dc.lunchStart && dc.lunchEnd),
+          lunchStart: dc.lunchStart ?? '12:45',
+          lunchEnd: dc.lunchEnd ?? '13:30',
+        }))
+      );
+    }
+    if (tpl.exam_periods.length > 0) {
+      setExamPeriods(
+        DEFAULT_EXAM_SLOTS.map((slot) => {
+          const found = tpl.exam_periods.find(
+            (ep) => ep.examType === slot.examType
+          );
+          return {
+            examType: slot.examType,
+            label: slot.label,
+            startDate: found?.startDate ?? '',
+            endDate: found?.endDate ?? '',
+          };
+        })
+      );
+    }
+    const nextAssign: Record<string, SlotAssignment> = {};
+    for (const s of tpl.slots) {
+      nextAssign[`${s.dayOfWeek}-${s.slotOrder}`] = {
+        subjectTempId: s.subjectTempId,
+        sessionType: s.sessionType,
+      };
+    }
+    setAssignments(nextAssign);
+    setError(null);
+  }
+
+  function handleSaveSelectedTemplate() {
+    const tpl = adminTemplates.find((t) => t.id === selectedTemplateId);
+    if (!tpl || !validateStep1()) return;
+    startTransition(async () => {
+      const res = await saveScheduleAction({
+        existingSemesterId: existingSemester?.id ?? null,
+        semesterNumber,
+        workingDays,
+        startDate,
+        endDate: endDate || null,
+        examPeriods: examPeriods.filter((ep) => ep.startDate && ep.endDate),
+        subjects,
+        dayConfigs: dayTimings.map((d) => ({
+          dayOfWeek: d.dayOfWeek,
+          startTime: d.startTime,
+          endTime: d.endTime,
+          lunchStart: d.hasLunch ? d.lunchStart : null,
+          lunchEnd: d.hasLunch ? d.lunchEnd : null,
+        })),
+        slots: tpl.slots,
+        division: selectedDivision || undefined,
+        batch: selectedBatch || undefined,
+      });
+      if (res?.error) {
+        setError(res.error);
+      }
+    });
+  }
+
+  function handleSelectDivisionInSchedule(nextDiv: string) {
+    setSelectedDivision(nextDiv);
+    setSelectedBatch('');
+    setSelectedTemplateId('');
+  }
+
+  function handleSelectBatchInSchedule(nextBatch: string) {
+    setSelectedBatch(nextBatch);
+    if (!nextBatch) {
+      setSelectedTemplateId('');
+      return;
+    }
+    const match = adminTemplates.find(
+      (t) => t.division === selectedDivision && t.batch === nextBatch
+    );
+    if (match) {
+      applyAdminTemplate(match.id);
+    } else {
+      setSelectedTemplateId('');
+    }
+  }
   const [activeDay, setActiveDay] = useState<number>(1);
 
   function handleWorkingDaysChange(val: number) {
@@ -519,6 +688,8 @@ export function ScheduleBuilder({
           lunchEnd: d.hasLunch ? d.lunchEnd : null,
         })),
         slots: builtSlots,
+        division: selectedDivision || undefined,
+        batch: selectedBatch || undefined,
       });
       if (res?.error) {
         setError(res.error);
@@ -568,6 +739,12 @@ export function ScheduleBuilder({
               </p>
               <h1 className="mt-1 text-2xl font-bold text-slate-900 dark:text-zinc-100">
                 {existingSemester.name}
+                {selectedDivision && (
+                  <span className="ml-2 inline-block rounded-full bg-[#2563EB]/10 px-2.5 py-0.5 align-middle text-xs font-semibold text-[#2563EB] dark:text-[#60EFFF]">
+                    Div {selectedDivision}
+                    {selectedBatch ? ` · ${selectedBatch}` : ''}
+                  </span>
+                )}
               </h1>
               <p className="mt-1 text-sm text-slate-600 dark:text-zinc-400">
                 {existingSemester.working_days} working days/week (Mon–
@@ -855,6 +1032,80 @@ export function ScheduleBuilder({
               />
             </div>
           </div>
+
+          {/* Admin-Published Division / Batch Timetable Loader */}
+          {adminTemplates.length > 0 && (
+            <div className="rounded-2xl border border-[#2563EB]/30 bg-[#2563EB]/5 p-4 dark:border-[#60EFFF]/30 dark:bg-[#0974F1]/10">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#1E3A8A] dark:text-[#60EFFF]">
+                Department Division &amp; Batch Preset
+              </p>
+              <p className="mt-0.5 text-xs text-slate-600 dark:text-zinc-300">
+                Select or switch your Division &amp; Batch to auto-fill lectures,
+                2-hour labs, and timings.
+              </p>
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-medium text-slate-700 dark:text-zinc-300">
+                    Division
+                  </label>
+                  <select
+                    value={selectedDivision}
+                    onChange={(e) =>
+                      handleSelectDivisionInSchedule(e.target.value)
+                    }
+                    className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 sm:h-10 sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  >
+                    <option value="">Custom Timetable (Manual)</option>
+                    {availableDivisions.map((div) => (
+                      <option key={div} value={div}>
+                        Division {div}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-medium text-slate-700 dark:text-zinc-300">
+                    Batch
+                  </label>
+                  <select
+                    value={selectedBatch}
+                    disabled={!selectedDivision}
+                    onChange={(e) => handleSelectBatchInSchedule(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 disabled:cursor-not-allowed disabled:opacity-60 sm:h-10 sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  >
+                    <option value="">
+                      {selectedDivision
+                        ? 'Select batch'
+                        : 'Select division first'}
+                    </option>
+                    {availableBatchesForDiv.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {selectedTemplateId && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl bg-white/80 px-3.5 py-2.5 dark:bg-zinc-900/80">
+                  <span className="text-xs font-semibold text-[#059669] dark:text-[#34D399]">
+                    Loaded Div {selectedDivision} · Batch {selectedBatch}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={handleSaveSelectedTemplate}
+                    className="badge-present flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold shadow-sm transition hover:brightness-105 disabled:opacity-60 sm:w-auto"
+                  >
+                    {isPending && <ButtonSpinner />}
+                    {isPending ? 'Saving...' : 'Save Built-In Timetable'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 3 Sessionals & End Sem Exam Dates */}
           <div className="border-t border-slate-200/70 pt-5 dark:border-zinc-800">

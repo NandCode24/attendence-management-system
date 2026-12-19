@@ -11,6 +11,8 @@ export interface StudentProfile {
   course: string;
   branch: string;
   year: string;
+  division: string;
+  batch: string;
   referral_source: string;
   semester_start_date: string | null;
   semester_end_date: string | null;
@@ -32,6 +34,8 @@ export const getSessionAndProfile = cache(async () => {
       course,
       branch,
       year,
+      division,
+      batch,
       referral_source,
       semester_start_date::text AS semester_start_date,
       semester_end_date::text AS semester_end_date,

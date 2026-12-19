@@ -1,11 +1,15 @@
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import { CreativeLoader } from '@/components/Loader';
+import { getPublicDivisionBatchMap } from '@/lib/admin-data';
 import { getSessionAndProfile } from '@/lib/student';
 import { OnboardingForm } from './OnboardingForm';
 
 async function OnboardingContent() {
-  const { user, profile } = await getSessionAndProfile();
+  const [{ user, profile }, divisionBatchMap] = await Promise.all([
+    getSessionAndProfile(),
+    getPublicDivisionBatchMap(),
+  ]);
 
   if (!user) {
     redirect('/auth/sign-in');
@@ -17,6 +21,7 @@ async function OnboardingContent() {
   return (
     <OnboardingForm
       userName={user.name || user.email.split('@')[0] || 'Student'}
+      divisionBatchMap={divisionBatchMap}
     />
   );
 }

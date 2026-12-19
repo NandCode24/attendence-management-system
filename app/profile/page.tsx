@@ -1,17 +1,21 @@
 import { Suspense } from 'react';
 import { CreativeLoader } from '@/components/Loader';
 import { AppShell } from '@/components/Navbar';
+import { getPublicDivisionBatchMap } from '@/lib/admin-data';
 import { sql } from '@/lib/db';
 import { requireOnboardedUser } from '@/lib/student';
 import { ProfileForm } from './ProfileForm';
 
 async function ProfileContent() {
   const { user, profile } = await requireOnboardedUser();
-  const rows = await sql`
-    SELECT id FROM semesters
-    WHERE user_id = ${user.id} AND is_active = true
-    LIMIT 1
-  `;
+  const [rows, divisionBatchMap] = await Promise.all([
+    sql`
+      SELECT id FROM semesters
+      WHERE user_id = ${user.id} AND is_active = true
+      LIMIT 1
+    `,
+    getPublicDivisionBatchMap(),
+  ]);
 
   return (
     <AppShell userName={profile.name}>
@@ -25,7 +29,11 @@ async function ProfileContent() {
               Update your academic details or start a new semester.
             </p>
           </div>
-          <ProfileForm profile={profile} hasActiveSchedule={rows.length > 0} />
+          <ProfileForm
+            profile={profile}
+            hasActiveSchedule={rows.length > 0}
+            divisionBatchMap={divisionBatchMap}
+          />
         </div>
       </div>
     </AppShell>

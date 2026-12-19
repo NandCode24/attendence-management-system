@@ -47,6 +47,8 @@ export interface SaveSchedulePayload {
   subjects: SubjectInput[];
   dayConfigs: DayConfigInput[];
   slots: SlotInput[];
+  division?: string;
+  batch?: string;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -199,12 +201,16 @@ export async function saveScheduleAction(
     semesterId = semesterRows[0].id as string;
   }
 
-  // Keep student_profiles semester dates in sync
+  // Keep student_profiles semester dates (and optional division/batch) in sync
+  const cleanDivision = payload.division?.trim();
+  const cleanBatch = payload.batch?.trim();
   await sql`
     UPDATE student_profiles
     SET
       semester_start_date = ${payload.startDate}::date,
       semester_end_date = ${endDate}::date,
+      division = COALESCE(${cleanDivision || null}, division),
+      batch = COALESCE(${cleanBatch || null}, batch),
       updated_at = now()
     WHERE user_id = ${userId}
   `;

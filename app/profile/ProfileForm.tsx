@@ -3,6 +3,7 @@
 import { useActionState, useState, useTransition } from 'react';
 import { ButtonSpinner } from '@/components/Loader';
 import { ProgramBranchFields } from '@/components/ProgramBranchFields';
+import type { DivisionBatchMap } from '@/lib/admin-data';
 import type { StudentProfile } from '@/lib/student';
 import { resetSemesterAction } from '@/app/schedule/actions';
 import { deleteAccountAction, updateProfileAction } from './actions';
@@ -10,9 +11,11 @@ import { deleteAccountAction, updateProfileAction } from './actions';
 export function ProfileForm({
   profile,
   hasActiveSchedule,
+  divisionBatchMap,
 }: {
   profile: StudentProfile;
   hasActiveSchedule: boolean;
+  divisionBatchMap?: DivisionBatchMap;
 }) {
   const [state, formAction, isPending] = useActionState(
     updateProfileAction,
@@ -106,6 +109,9 @@ export function ProfileForm({
           initialCourse={profile.course}
           initialBranch={profile.branch}
           initialYear={profile.year}
+          initialDivision={profile.division}
+          initialBatch={profile.batch}
+          divisionBatchMap={divisionBatchMap}
         />
 
         {state?.error && (

@@ -3,10 +3,17 @@
 import { useActionState } from 'react';
 import { ButtonSpinner } from '@/components/Loader';
 import { ProgramBranchFields } from '@/components/ProgramBranchFields';
+import type { DivisionBatchMap } from '@/lib/admin-data';
 import { REFERRAL_OPTIONS } from '@/lib/branches';
 import { completeOnboardingAction } from './actions';
 
-export function OnboardingForm({ userName }: { userName: string }) {
+export function OnboardingForm({
+  userName,
+  divisionBatchMap,
+}: {
+  userName: string;
+  divisionBatchMap?: DivisionBatchMap;
+}) {
   const [state, formAction, isPending] = useActionState(
     completeOnboardingAction,
     null
@@ -27,7 +34,7 @@ export function OnboardingForm({ userName }: { userName: string }) {
         </p>
       </div>
 
-      <ProgramBranchFields />
+      <ProgramBranchFields divisionBatchMap={divisionBatchMap} />
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">

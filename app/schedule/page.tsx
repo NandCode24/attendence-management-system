@@ -1,14 +1,18 @@
 import { Suspense } from 'react';
 import { CreativeLoader } from '@/components/Loader';
 import { AppShell } from '@/components/Navbar';
+import { getTemplatesForStudentProfile } from '@/lib/admin-data';
 import { getActiveSchedule } from '@/lib/schedule-data';
 import { requireOnboardedUser } from '@/lib/student';
 import { ScheduleBuilder } from './ScheduleBuilder';
 
 async function ScheduleContent() {
   const { user, profile } = await requireOnboardedUser();
-  const { semester, subjects, dayConfigs, slots, examPeriods } =
-    await getActiveSchedule(user.id);
+  const [{ semester, subjects, dayConfigs, slots, examPeriods }, adminTemplates] =
+    await Promise.all([
+      getActiveSchedule(user.id),
+      getTemplatesForStudentProfile(profile.course, profile.branch),
+    ]);
 
   return (
     <AppShell userName={profile.name}>
@@ -20,6 +24,9 @@ async function ScheduleContent() {
         existingExamPeriods={examPeriods}
         defaultStartDate={profile.semester_start_date}
         defaultEndDate={profile.semester_end_date}
+        defaultDivision={profile.division}
+        defaultBatch={profile.batch}
+        adminTemplates={adminTemplates}
       />
     </AppShell>
   );

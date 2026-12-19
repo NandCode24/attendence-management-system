@@ -26,6 +26,10 @@ export async function completeOnboardingAction(
   const yearChoice = (formData.get('year') as string | null)?.trim() ?? '';
   const customYearNum =
     (formData.get('customYearNumber') as string | null)?.trim() ?? '';
+  const division =
+    (formData.get('division') as string | null)?.trim() ?? '';
+  const batch =
+    (formData.get('batch') as string | null)?.trim() ?? '';
   const referralSource =
     (formData.get('referralSource') as string | null)?.trim() ?? '';
   const semesterStartDate =
@@ -67,6 +71,8 @@ export async function completeOnboardingAction(
     course.length > 100 ||
     branch.length > 100 ||
     year.length > 30 ||
+    division.length > 30 ||
+    batch.length > 20 ||
     referralSource.length > 100
   ) {
     return { error: 'Input length exceeds allowed limit.' };
@@ -77,7 +83,7 @@ export async function completeOnboardingAction(
 
   await sql`
     INSERT INTO student_profiles (
-      user_id, name, email, course, branch, year, referral_source,
+      user_id, name, email, course, branch, year, division, batch, referral_source,
       semester_start_date, semester_end_date, onboarding_completed
     )
     VALUES (
@@ -87,6 +93,8 @@ export async function completeOnboardingAction(
       ${course},
       ${branch},
       ${year},
+      ${division},
+      ${batch},
       ${referralSource},
       ${semesterStartDate}::date,
       ${semesterEndDate}::date,
@@ -96,6 +104,8 @@ export async function completeOnboardingAction(
       course = EXCLUDED.course,
       branch = EXCLUDED.branch,
       year = EXCLUDED.year,
+      division = EXCLUDED.division,
+      batch = EXCLUDED.batch,
       referral_source = EXCLUDED.referral_source,
       semester_start_date = EXCLUDED.semester_start_date,
       semester_end_date = EXCLUDED.semester_end_date,
