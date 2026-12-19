@@ -3,8 +3,36 @@
 import { revalidatePath } from 'next/cache';
 import { auth } from '@/lib/auth/server';
 import { sql } from '@/lib/db';
+import { getTodayISTDateISO } from '@/lib/time-slots';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+async function verifyOwnedSemesterAndDate(
+  semesterId: string,
+  userId: string,
+  targetDate: string
+): Promise<{ error?: string }> {
+  if (!DATE_RE.test(targetDate)) {
+    return { error: 'Invalid date' };
+  }
+  const semRows = (await sql`
+    SELECT id, start_date::text AS start_date
+    FROM semesters
+    WHERE id = ${semesterId} AND user_id = ${userId}
+    LIMIT 1
+  `) as { id: string; start_date: string }[];
+  if (semRows.length === 0) {
+    return { error: 'Forbidden' };
+  }
+  const todayISO = getTodayISTDateISO();
+  if (targetDate < semRows[0].start_date || targetDate > todayISO) {
+    return {
+      error:
+        'You can only update records between your semester start date and today.',
+    };
+  }
+  return {};
+}
 
 export interface AttendanceUpdateItem {
   slotId: string;
@@ -21,18 +49,13 @@ export async function saveBatchAttendanceAction(
     return { error: 'Unauthorized' };
   }
 
-  if (!DATE_RE.test(attendanceDate)) {
-    return { error: 'Invalid date' };
-  }
-
-  // Verify semester ownership (IDOR protection)
-  const semRows = await sql`
-    SELECT id FROM semesters
-    WHERE id = ${semesterId} AND user_id = ${session.user.id}
-    LIMIT 1
-  `;
-  if (semRows.length === 0) {
-    return { error: 'Forbidden' };
+  const check = await verifyOwnedSemesterAndDate(
+    semesterId,
+    session.user.id,
+    attendanceDate
+  );
+  if (check.error) {
+    return { error: check.error };
   }
 
   for (const item of updates) {
@@ -65,6 +88,7 @@ export async function saveBatchAttendanceAction(
 
   revalidatePath('/');
   revalidatePath('/dashboard');
+  revalidatePath('/assistant');
   return { ok: true };
 }
 
@@ -78,18 +102,13 @@ export async function toggleHolidayAction(
     return { error: 'Unauthorized' };
   }
 
-  if (!DATE_RE.test(holidayDate)) {
-    return { error: 'Invalid date' };
-  }
-
-  // Verify semester ownership (IDOR protection)
-  const semRows = await sql`
-    SELECT id FROM semesters
-    WHERE id = ${semesterId} AND user_id = ${session.user.id}
-    LIMIT 1
-  `;
-  if (semRows.length === 0) {
-    return { error: 'Forbidden' };
+  const check = await verifyOwnedSemesterAndDate(
+    semesterId,
+    session.user.id,
+    holidayDate
+  );
+  if (check.error) {
+    return { error: check.error };
   }
 
   if (isHoliday) {

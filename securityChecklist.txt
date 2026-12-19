@@ -1,0 +1,37 @@
+Next.js Security Checklist
+
+1. Environment Variables & Secrets
+
+• Ensure only safe, public values use the NEXT_PUBLIC_ prefix (everything else stays server-only)
+• Inspect production client bundles (.next/static) to verify no secret API keys leaked
+• Keep .env* files out of Git (check .gitignore and commit history)
+• Use import 'server-only' in server-side data-fetching/utility modules so they cannot accidentally be imported into Client Components
+
+2. Authentication, Middleware & Data Access
+
+• Do not rely solely on middleware.ts for security—always verify authentication and authorization inside every Server Action, Route Handler (app/api/...), and Data Access Layer (DAL) function
+• Check for IDOR by verifying resource ownership against the logged-in user's session ID on every database query/mutation
+• Configure auth/session cookies (e.g., Auth.js, Clerk, custom JWTs) with HttpOnly, Secure, and SameSite=Lax (or Strict)
+• Never pass raw user/database objects directly from Server Components to Client Components—filter/serialize only required fields (DTO pattern)
+
+3. Server Actions, API Routes & SSRF
+
+• Validate all inputs in Server Actions and Route Handlers using schema validation (e.g., Zod) since Server Actions are publicly reachable POST endpoints
+• Configure experimental.serverActions.allowedOrigins (or serverActions.allowedOrigins) in next.config.js if behind custom proxies/domains to protect against CSRF
+• Restrict images.remotePatterns in next.config.js to specific trusted hostnames and paths (avoid wildcards) to prevent abuse of /_next/image
+• Validate and allowlist URLs before making server-side fetch() calls to prevent SSRF
+
+4. HTTP Headers & XSS Protection
+
+• Configure security headers in next.config.js (headers()) or middleware.ts: Strict-Transport-Security, X-Content-Type-Options: nosniff, Referrer-Policy, Permissions-Policy, and frame-ancestors / X-Frame-Options
+• Implement a nonce-based Content-Security-Policy (CSP) via middleware.ts to lock down scripts and styles
+• Avoid dangerouslySetInnerHTML; if unavoidable (e.g., rendering Markdown/CMS HTML), sanitize first with DOMPurify / isomorphic-dompurify
+• Validate href attributes on user-supplied links to block javascript: URLs
+
+5. Dependencies, Build & Deployment
+
+• Keep Next.js and React updated to the latest patched minor/patch versions (especially for Server Actions, RSC, and middleware CVEs)
+• Run npm audit / pnpm audit and lock down dependency versions with a committed lockfile
+• Disable productionBrowserSourceMaps in next.config.js unless uploading privately to an error tracker like Sentry
+• Configure rate limiting (e.g., Upstash Redis, Vercel WAF, Cloudflare) on /api/* routes, login endpoints, and expensive Server Actions
+• Set SPF, DKIM, DMARC, and CAA records on your custom domain

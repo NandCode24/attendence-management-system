@@ -4,13 +4,19 @@ import { redirect } from 'next/navigation';
 import { LandingExperience } from '@/components/LandingExperience';
 import { CreativeLoader } from '@/components/Loader';
 import { AppShell } from '@/components/Navbar';
-import { getAttendanceData, getDayOfWeekFromISO } from '@/lib/attendance';
+import { getAttendanceData } from '@/lib/attendance';
 import { getActiveSchedule } from '@/lib/schedule-data';
 import { getSessionAndProfile } from '@/lib/student';
 import { getTodayISTDateISO } from '@/lib/time-slots';
 import { TodayAttendanceClient } from './TodayAttendanceClient';
 
-async function HomeContent() {
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+async function HomeContent({
+  searchParams,
+}: {
+  searchParams: Promise<{ date?: string }>;
+}) {
   const { user, profile } = await getSessionAndProfile();
 
   if (!user) {
@@ -49,15 +55,29 @@ async function HomeContent() {
     );
   }
 
+  const params = await searchParams;
+  const requestedDate =
+    typeof params?.date === 'string' ? params.date.trim() : '';
   const todayISO = getTodayISTDateISO();
-  const dayOfWeek = getDayOfWeekFromISO(todayISO);
-  const todaySlots = slots.filter((s) => s.day_of_week === dayOfWeek);
+
+  let selectedDateISO = todayISO;
+  if (DATE_RE.test(requestedDate) && semester.start_date <= todayISO) {
+    if (requestedDate < semester.start_date) {
+      selectedDateISO = semester.start_date;
+    } else if (requestedDate > todayISO) {
+      selectedDateISO = todayISO;
+    } else {
+      selectedDateISO = requestedDate;
+    }
+  }
+
   const summary = await getAttendanceData(
     semester,
     subjects,
     slots,
     todayISO,
-    examPeriods
+    examPeriods,
+    selectedDateISO
   );
 
   return (
@@ -65,23 +85,26 @@ async function HomeContent() {
       <TodayAttendanceClient
         semester={semester}
         todayISO={todayISO}
-        dayOfWeek={dayOfWeek}
-        todaySlots={todaySlots}
-        initialRecordsMap={summary.todayRecordsMap}
-        initialIsHoliday={summary.isTodayHoliday}
-        defaultHolidayName={summary.defaultHolidayName}
-        activeExamLabel={summary.activeExamLabel}
+        initialSelectedDateISO={selectedDateISO}
+        allSlots={slots}
+        examPeriods={examPeriods}
+        initialRecordsByDate={summary.allRecordsByDate}
+        initialHolidayDates={summary.holidayDates}
         notifications={summary.notifications}
       />
     </AppShell>
   );
 }
 
-export default function HomePage() {
+export default function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ date?: string }>;
+}) {
   return (
     <div className="min-h-screen">
       <Suspense fallback={<CreativeLoader fullScreen label="Loading today's schedule..." />}>
-        <HomeContent />
+        <HomeContent searchParams={searchParams} />
       </Suspense>
     </div>
   );

@@ -1,61 +1,117 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { ButtonSpinner } from '@/components/Loader';
 import type { ComponentAttendanceStat } from '@/lib/attendance';
-import type { ScheduleSlotRecord, SemesterRecord } from '@/lib/schedule-data';
+import type {
+  ExamPeriodRecord,
+  ScheduleSlotRecord,
+  SemesterRecord,
+} from '@/lib/schedule-data';
 import { formatTime12h, getDayName } from '@/lib/time-slots';
 import {
   saveBatchAttendanceAction,
   toggleHolidayAction,
 } from './attendance/actions';
 
+const DEFAULT_HOLIDAY_NAMES: Record<string, string> = {
+  '2026-12-25': 'Christmas Day',
+};
+
+function getDayOfWeekFromISO(dateISO: string): number {
+  const [y, m, d] = dateISO.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  const jsDay = dt.getUTCDay();
+  return jsDay === 0 ? 7 : jsDay;
+}
+
+function shiftISODate(dateISO: string, days: number): string {
+  const [y, m, d] = dateISO.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
 export function TodayAttendanceClient({
   semester,
   todayISO,
-  dayOfWeek,
-  todaySlots,
-  initialRecordsMap,
-  initialIsHoliday,
-  defaultHolidayName,
-  activeExamLabel,
+  initialSelectedDateISO,
+  allSlots,
+  examPeriods,
+  initialRecordsByDate,
+  initialHolidayDates,
   notifications,
 }: {
   semester: SemesterRecord;
   todayISO: string;
-  dayOfWeek: number;
-  todaySlots: ScheduleSlotRecord[];
-  initialRecordsMap: Record<string, 'present' | 'absent'>;
-  initialIsHoliday: boolean;
-  defaultHolidayName?: string | null;
-  activeExamLabel?: string | null;
+  initialSelectedDateISO: string;
+  allSlots: ScheduleSlotRecord[];
+  examPeriods: ExamPeriodRecord[];
+  initialRecordsByDate: Record<string, Record<string, 'present' | 'absent'>>;
+  initialHolidayDates: string[];
   notifications: ComponentAttendanceStat[];
 }) {
-  const [recordsMap, setRecordsMap] =
-    useState<Record<string, 'present' | 'absent'>>(initialRecordsMap);
-  const [isHoliday, setIsHoliday] = useState(initialIsHoliday);
+  const [selectedDateISO, setSelectedDateISO] = useState(
+    initialSelectedDateISO
+  );
+  const [recordsByDate, setRecordsByDate] = useState(initialRecordsByDate);
+  const [holidayDates, setHolidayDates] = useState(
+    () => new Set(initialHolidayDates)
+  );
   const [isHolidayPending, startHolidayTransition] = useTransition();
 
-  const pendingUpdatesRef = useRef<Map<string, boolean>>(new Map());
+  const isPastDate = selectedDateISO < todayISO;
+  const canGoPrev = selectedDateISO > semester.start_date;
+  const canGoNext = selectedDateISO < todayISO;
+
+  const dayOfWeek = useMemo(
+    () => getDayOfWeekFromISO(selectedDateISO),
+    [selectedDateISO]
+  );
+  const todaySlots = useMemo(
+    () => allSlots.filter((s) => s.day_of_week === dayOfWeek),
+    [allSlots, dayOfWeek]
+  );
+  const recordsMap = useMemo(
+    () => recordsByDate[selectedDateISO] ?? {},
+    [recordsByDate, selectedDateISO]
+  );
+  const isHoliday = holidayDates.has(selectedDateISO);
+  const defaultHolidayName = DEFAULT_HOLIDAY_NAMES[selectedDateISO] ?? null;
+  const activeExamLabel = useMemo(() => {
+    for (const ep of examPeriods) {
+      if (selectedDateISO >= ep.start_date && selectedDateISO <= ep.end_date) {
+        return ep.label;
+      }
+    }
+    return null;
+  }, [examPeriods, selectedDateISO]);
+
+  // Queue pending updates keyed by `date|slotId` so rapid date switches never drop edits
+  const pendingUpdatesRef = useRef<Map<string, { date: string; slotId: string; attended: boolean }>>(
+    new Map()
+  );
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  async function flushPendingAttendance() {
-    if (debounceTimerRef.current) {
+  async function flushPendingAttendance(onlyDate?: string) {
+    if (!onlyDate && debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
 
-    const entries = Array.from(pendingUpdatesRef.current.entries());
-    if (entries.length === 0) return;
+    const byDate = new Map<string, Array<{ slotId: string; attended: boolean }>>();
+    for (const [key, item] of pendingUpdatesRef.current.entries()) {
+      if (onlyDate && item.date !== onlyDate) continue;
+      pendingUpdatesRef.current.delete(key);
+      const list = byDate.get(item.date) ?? [];
+      list.push({ slotId: item.slotId, attended: item.attended });
+      byDate.set(item.date, list);
+    }
 
-    pendingUpdatesRef.current.clear();
-
-    await saveBatchAttendanceAction(
-      semester.id,
-      todayISO,
-      entries.map(([slotId, attended]) => ({ slotId, attended }))
-    );
+    for (const [date, updates] of byDate.entries()) {
+      await saveBatchAttendanceAction(semester.id, date, updates);
+    }
   }
 
   useEffect(() => {
@@ -65,16 +121,37 @@ export function TodayAttendanceClient({
         clearTimeout(debounceTimerRef.current);
       }
       if (pendingMap.size > 0) {
-        const entries = Array.from(pendingMap.entries());
+        const byDate = new Map<
+          string,
+          Array<{ slotId: string; attended: boolean }>
+        >();
+        for (const item of pendingMap.values()) {
+          const list = byDate.get(item.date) ?? [];
+          list.push({ slotId: item.slotId, attended: item.attended });
+          byDate.set(item.date, list);
+        }
         pendingMap.clear();
-        void saveBatchAttendanceAction(
-          semester.id,
-          todayISO,
-          entries.map(([slotId, attended]) => ({ slotId, attended }))
-        );
+        for (const [date, updates] of byDate.entries()) {
+          void saveBatchAttendanceAction(semester.id, date, updates);
+        }
       }
     };
-  }, [semester.id, todayISO]);
+  }, [semester.id]);
+
+  function navigateToDate(nextDate: string) {
+    if (!nextDate || nextDate === selectedDateISO) return;
+    if (nextDate < semester.start_date || nextDate > todayISO) return;
+
+    const outgoingDate = selectedDateISO;
+    // Instant UI switch (0ms) + silent URL sync
+    setSelectedDateISO(nextDate);
+    if (typeof window !== 'undefined') {
+      const nextUrl = nextDate === todayISO ? '/' : `/?date=${nextDate}`;
+      window.history.replaceState(null, '', nextUrl);
+    }
+    // Flush outgoing date changes in the background without blocking UI
+    void flushPendingAttendance(outgoingDate);
+  }
 
   const isOffDay = dayOfWeek > semester.working_days;
   const isNonLectureDay = isHoliday || Boolean(activeExamLabel);
@@ -87,34 +164,71 @@ export function TodayAttendanceClient({
   ).length;
 
   function handleCheckSlot(slotId: string, checked: boolean) {
-    setRecordsMap((prev) => {
-      const next = { ...prev };
+    const targetDate = selectedDateISO;
+    setRecordsByDate((prev) => {
+      const dayMap = { ...(prev[targetDate] ?? {}) };
       if (checked) {
-        next[slotId] = 'present';
+        dayMap[slotId] = 'present';
       } else {
-        delete next[slotId];
+        delete dayMap[slotId];
       }
-      return next;
+      return { ...prev, [targetDate]: dayMap };
     });
 
-    pendingUpdatesRef.current.set(slotId, checked);
+    pendingUpdatesRef.current.set(`${targetDate}|${slotId}`, {
+      date: targetDate,
+      slotId,
+      attended: checked,
+    });
 
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
     debounceTimerRef.current = setTimeout(() => {
       void flushPendingAttendance();
-    }, 1500);
+    }, 1200);
+  }
+
+  function handleMarkAllPresent() {
+    if (isNonLectureDay || todaySlots.length === 0) return;
+    const targetDate = selectedDateISO;
+
+    setRecordsByDate((prev) => {
+      const dayMap = { ...(prev[targetDate] ?? {}) };
+      for (const slot of todaySlots) {
+        dayMap[slot.id] = 'present';
+      }
+      return { ...prev, [targetDate]: dayMap };
+    });
+
+    for (const slot of todaySlots) {
+      pendingUpdatesRef.current.set(`${targetDate}|${slot.id}`, {
+        date: targetDate,
+        slotId: slot.id,
+        attended: true,
+      });
+    }
+
+    void flushPendingAttendance();
   }
 
   function handleToggleHoliday(checked: boolean) {
-    setIsHoliday(checked);
+    const targetDate = selectedDateISO;
+    setHolidayDates((prev) => {
+      const next = new Set(prev);
+      if (checked) {
+        next.add(targetDate);
+      } else {
+        next.delete(targetDate);
+      }
+      return next;
+    });
     startHolidayTransition(async () => {
-      await toggleHolidayAction(semester.id, todayISO, checked);
+      await toggleHolidayAction(semester.id, targetDate, checked);
     });
   }
 
-  const formattedDate = new Date(`${todayISO}T00:00:00`).toLocaleDateString(
+  const formattedDate = new Date(`${selectedDateISO}T00:00:00`).toLocaleDateString(
     'en-US',
     {
       weekday: 'long',
@@ -125,31 +239,87 @@ export function TodayAttendanceClient({
   );
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Hero Oceanic Flow Summary Card */}
-      <div className="hero-oceanic flex flex-wrap items-center justify-between gap-4 rounded-2xl p-6 shadow-lg">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-white/85">
-            {semester.name} · {getDayName(dayOfWeek)}
-          </p>
-          <h1 className="mt-1 text-xl font-bold tracking-tight text-white sm:text-2xl">
-            {formattedDate}
-          </h1>
-          {!isOffDay && !isHoliday && (
-            <p className="mt-1 text-sm text-white/90">
-              Total Present Today:{' '}
-              <strong>
-                {totalPresentToday} / {todaySlots.length}
-              </strong>
-            </p>
-          )}
+    <div className="flex flex-col gap-5 sm:gap-6">
+      {/* Hero Oceanic Flow Summary Card + Mobile-First Date Switcher */}
+      <div className="hero-oceanic flex flex-col gap-4 rounded-2xl p-5 shadow-lg sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-semibold uppercase tracking-widest text-white/85">
+                {semester.name} · {getDayName(dayOfWeek)}
+              </p>
+              {isPastDate && (
+                <span className="rounded-full bg-white/25 px-2.5 py-0.5 text-[11px] font-bold text-white backdrop-blur-sm">
+                  Editing Past Date
+                </span>
+              )}
+            </div>
+            <h1 className="mt-1 text-xl font-bold tracking-tight text-white sm:text-2xl">
+              {formattedDate}
+            </h1>
+            {!isOffDay && !isHoliday && (
+              <p className="mt-1 text-sm text-white/90">
+                Total Present {isPastDate ? 'on This Day' : 'Today'}:{' '}
+                <strong>
+                  {totalPresentToday} / {todaySlots.length}
+                </strong>
+              </p>
+            )}
+          </div>
+
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            {isPastDate && (
+              <button
+                type="button"
+                onClick={() => navigateToDate(todayISO)}
+                className="flex min-h-[40px] flex-1 items-center justify-center rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#1E3A8A] shadow-sm transition hover:bg-white/90 sm:flex-none"
+              >
+                Back to Today
+              </button>
+            )}
+            <Link
+              href="/dashboard"
+              className="flex min-h-[40px] flex-1 items-center justify-center rounded-xl bg-white/20 px-4 py-2 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/30 sm:flex-none sm:text-sm"
+            >
+              View Analytics →
+            </Link>
+          </div>
         </div>
-        <Link
-          href="/dashboard"
-          className="rounded-xl bg-white/20 px-4 py-2 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/30"
-        >
-          View Analytics →
-        </Link>
+
+        {/* Mobile-First Date Navigator */}
+        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2 rounded-xl bg-white/15 p-1.5 backdrop-blur-md">
+          <button
+            type="button"
+            disabled={!canGoPrev}
+            onClick={() => navigateToDate(shiftISODate(selectedDateISO, -1))}
+            aria-label="Previous day"
+            className="flex h-10 items-center justify-center rounded-lg bg-slate-900/20 px-3 text-xs font-semibold text-white transition hover:bg-slate-900/30 active:bg-slate-900/40 disabled:cursor-not-allowed disabled:bg-slate-900/10 disabled:text-white/60"
+          >
+            ← Prev
+          </button>
+
+          <div className="flex items-center justify-center px-1">
+            <input
+              type="date"
+              aria-label="Jump to attendance date"
+              min={semester.start_date}
+              max={todayISO}
+              value={selectedDateISO}
+              onChange={(e) => navigateToDate(e.target.value)}
+              className="h-10 w-full min-w-0 rounded-lg border border-white/30 bg-slate-900/20 px-2.5 text-center text-base font-semibold text-white outline-none [color-scheme:dark] sm:text-sm"
+            />
+          </div>
+
+          <button
+            type="button"
+            disabled={!canGoNext}
+            onClick={() => navigateToDate(shiftISODate(selectedDateISO, 1))}
+            aria-label="Next day"
+            className="flex h-10 items-center justify-center rounded-lg bg-slate-900/20 px-3 text-xs font-semibold text-white transition hover:bg-slate-900/30 active:bg-slate-900/40 disabled:cursor-not-allowed disabled:bg-slate-900/10 disabled:text-white/60"
+          >
+            Next →
+          </button>
+        </div>
       </div>
 
       {/* Attendance Notifications (75% mandatory, warn at 76-79%) */}
@@ -229,9 +399,33 @@ export function TodayAttendanceClient({
           )}
 
           {todaySlots.length > 0 && !isNonLectureDay && (
-            <p className="text-xs text-slate-600 dark:text-zinc-400">
-              Check off the classes you attended today.
-            </p>
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs text-slate-600 dark:text-zinc-400">
+                {isPastDate
+                  ? 'Check or uncheck classes to update your attendance for this past day.'
+                  : 'Check off the classes you attended today.'}
+              </p>
+              <button
+                type="button"
+                disabled={totalPresentToday === todaySlots.length}
+                onClick={handleMarkAllPresent}
+                className="badge-present flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition hover:brightness-105 active:scale-[0.99] disabled:cursor-default disabled:opacity-80 sm:min-h-[38px] sm:w-auto sm:py-2 sm:text-xs"
+              >
+                <svg
+                  className="h-4 w-4 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
+                {totalPresentToday === todaySlots.length
+                  ? 'All Marked Present'
+                  : 'All Present'}
+              </button>
+            </div>
           )}
 
           {todaySlots.length === 0 ? (
@@ -301,7 +495,9 @@ export function TodayAttendanceClient({
                           ? 'bg-slate-200 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400'
                           : isPresent
                             ? 'badge-present shadow-xs'
-                            : 'badge-warning shadow-xs'
+                            : isPastDate
+                              ? 'badge-absent shadow-xs'
+                              : 'badge-warning shadow-xs'
                       }`}
                     >
                       {activeExamLabel
@@ -310,7 +506,9 @@ export function TodayAttendanceClient({
                           ? 'Holiday'
                           : isPresent
                             ? 'Present'
-                            : 'Pending'}
+                            : isPastDate
+                              ? 'Absent'
+                              : 'Pending'}
                     </span>
                   </label>
                 );
@@ -323,11 +521,11 @@ export function TodayAttendanceClient({
             <div className="glass-card mt-2 flex items-center justify-between gap-4 rounded-2xl px-5 py-4">
               <div>
                 <p className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                  Today is a Holiday?
+                  {isPastDate ? 'Was this day a Holiday?' : 'Today is a Holiday?'}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-zinc-400">
-                  Check this if college is closed today — attendance won&apos;t
-                  be counted for any subject.
+                  Check this if college was closed — attendance won&apos;t
+                  be counted for any subject on this date.
                 </p>
               </div>
               <div className="flex items-center gap-2">

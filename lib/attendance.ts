@@ -37,6 +37,8 @@ export interface AttendanceSummary {
   componentStats: ComponentAttendanceStat[];
   notifications: ComponentAttendanceStat[];
   todayRecordsMap: Record<string, 'present' | 'absent'>;
+  allRecordsByDate: Record<string, Record<string, 'present' | 'absent'>>;
+  holidayDates: string[];
   isTodayHoliday: boolean;
   defaultHolidayName: string | null;
   activeExamLabel: string | null;
@@ -61,7 +63,7 @@ export function getDayOfWeekFromISO(dateISO: string): number {
   return jsDay === 0 ? 7 : jsDay; // 1=Mon..7=Sun
 }
 
-function addDaysISO(dateISO: string, days: number): string {
+export function addDaysISO(dateISO: string, days: number): string {
   const [y, m, d] = dateISO.split('-').map(Number);
   const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
   dt.setUTCDate(dt.getUTCDate() + days);
@@ -77,7 +79,8 @@ export async function getAttendanceData(
     label: string;
     start_date: string;
     end_date: string;
-  }>
+  }>,
+  selectedDateISO: string = todayISO
 ): Promise<AttendanceSummary> {
   const [attendanceRows, holidayRows, examRows] = await Promise.all([
     sql`
@@ -110,13 +113,19 @@ export async function getAttendanceData(
     ...(holidayRows as HolidayRow[]).map((h) => h.holiday_date),
   ]);
 
-  // Map `${slot_id}|${date}` -> status
+  // Map `${slot_id}|${date}` -> status and `date -> slot_id -> status`
   const recordLookup = new Map<string, 'present' | 'absent'>();
   const todayRecordsMap: Record<string, 'present' | 'absent'> = {};
+  const allRecordsByDate: Record<string, Record<string, 'present' | 'absent'>> =
+    {};
 
   for (const r of records) {
     recordLookup.set(`${r.slot_id}|${r.attendance_date}`, r.status);
-    if (r.attendance_date === todayISO) {
+    if (!allRecordsByDate[r.attendance_date]) {
+      allRecordsByDate[r.attendance_date] = {};
+    }
+    allRecordsByDate[r.attendance_date][r.slot_id] = r.status;
+    if (r.attendance_date === selectedDateISO) {
       todayRecordsMap[r.slot_id] = r.status;
     }
   }
@@ -245,8 +254,10 @@ export async function getAttendanceData(
     componentStats,
     notifications,
     todayRecordsMap,
-    isTodayHoliday: holidays.has(todayISO),
-    defaultHolidayName: DEFAULT_HOLIDAYS[todayISO] ?? null,
-    activeExamLabel: isDateInExamPeriods(todayISO, examPeriods),
+    allRecordsByDate,
+    holidayDates: Array.from(holidays),
+    isTodayHoliday: holidays.has(selectedDateISO),
+    defaultHolidayName: DEFAULT_HOLIDAYS[selectedDateISO] ?? null,
+    activeExamLabel: isDateInExamPeriods(selectedDateISO, examPeriods),
   };
 }
