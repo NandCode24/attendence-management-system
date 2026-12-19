@@ -84,7 +84,7 @@ export function AdminDashboardClient({
 
       <main className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6">
         {/* Tab Navigation */}
-        <div className="flex flex-wrap gap-2">
+        <div className="flex gap-2 overflow-x-auto pb-1">
           {[
             { id: 'overview', label: 'Overview & Analytics' },
             { id: 'users', label: `All Users (${data.totalUsers})` },
@@ -97,7 +97,7 @@ export function AdminDashboardClient({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id as AdminTab)}
-              className={`rounded-xl px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+              className={`min-h-[42px] shrink-0 rounded-xl px-4 py-2 text-xs font-semibold transition sm:text-sm ${
                 activeTab === tab.id
                   ? 'btn-corporate shadow-sm'
                   : 'glass-card text-slate-700 hover:bg-white dark:text-zinc-300'
@@ -187,19 +187,19 @@ export function AdminDashboardClient({
 
         {/* USERS DIRECTORY TAB */}
         {activeTab === 'users' && (
-          <div className="glass-card flex flex-col gap-4 rounded-2xl p-5 sm:p-6">
+          <div className="glass-card flex flex-col gap-4 rounded-2xl p-4 sm:p-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search by name, email, branch, div, or batch..."
-                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 outline-none focus:border-[#2563EB] sm:max-w-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base text-slate-900 outline-none focus:border-[#2563EB] sm:h-10 sm:max-w-sm sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
               />
               <select
                 value={branchFilter}
                 onChange={(e) => setBranchFilter(e.target.value)}
-                className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 sm:h-10 sm:w-auto sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
               >
                 <option value="ALL">All Departments ({data.totalUsers})</option>
                 {uniqueBranches.map((b) => (
@@ -210,7 +210,61 @@ export function AdminDashboardClient({
               </select>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile User Cards */}
+            <div className="flex flex-col gap-3 md:hidden">
+              {filteredUsers.map((u) => (
+                <div
+                  key={u.user_id}
+                  className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white/80 p-3.5 text-xs dark:border-zinc-800 dark:bg-zinc-950/75"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-slate-900 dark:text-zinc-100">
+                        {u.name}
+                      </p>
+                      <p className="truncate text-slate-500 dark:text-zinc-400">
+                        {u.email}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        u.has_active_schedule
+                          ? 'badge-present'
+                          : 'bg-slate-200 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400'
+                      }`}
+                    >
+                      {u.has_active_schedule
+                        ? u.active_semester_name ?? 'Active'
+                        : 'Not Set'}
+                    </span>
+                  </div>
+                  <p className="font-medium text-slate-800 dark:text-zinc-200">
+                    {u.course || '—'} · {u.branch || '—'}
+                  </p>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-slate-600 dark:text-zinc-400">
+                    <span>
+                      {u.year || '—'}
+                      {u.division ? ` · Div ${u.division}` : ''}
+                      {u.batch ? ` · ${u.batch}` : ''}
+                    </span>
+                    {u.semester_start_date && (
+                      <span>
+                        {u.semester_start_date} → {u.semester_end_date ?? '?'}
+                      </span>
+                    )}
+                    {u.referral_source && <span>Via: {u.referral_source}</span>}
+                  </div>
+                </div>
+              ))}
+              {filteredUsers.length === 0 && (
+                <p className="py-6 text-center text-sm text-slate-500 dark:text-zinc-400">
+                  No students match your search or department filter.
+                </p>
+              )}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[780px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:border-zinc-800 dark:text-zinc-400">

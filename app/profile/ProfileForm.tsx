@@ -3,6 +3,7 @@
 import { useActionState, useState, useTransition } from 'react';
 import { ButtonSpinner } from '@/components/Loader';
 import { ProgramBranchFields } from '@/components/ProgramBranchFields';
+import { PushNotificationToggle } from '@/components/PushNotificationToggle';
 import type { DivisionBatchMap } from '@/lib/admin-data';
 import type { StudentProfile } from '@/lib/student';
 import { resetSemesterAction } from '@/app/schedule/actions';
@@ -135,6 +136,9 @@ export function ProfileForm({
           {isPending ? 'Saving changes...' : 'Save Profile'}
         </button>
       </form>
+
+      {/* Browser Push Notifications */}
+      <PushNotificationToggle />
 
       {/* New Semester / Reset Schedule section — ONLY in Profile */}
       <div className="border-t border-slate-200/70 pt-6 dark:border-zinc-800">

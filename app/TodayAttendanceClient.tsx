@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { ButtonSpinner } from '@/components/Loader';
+import { PushNotificationToggle } from '@/components/PushNotificationToggle';
 import type { ComponentAttendanceStat } from '@/lib/attendance';
 import type {
   ExamPeriodRecord,
@@ -321,6 +322,9 @@ export function TodayAttendanceClient({
           </button>
         </div>
       </div>
+
+      {/* Compact Push Notification Opt-In Prompt */}
+      <PushNotificationToggle compact />
 
       {/* Attendance Notifications (75% mandatory, warn at 76-79%) */}
       {notifications.length > 0 && (

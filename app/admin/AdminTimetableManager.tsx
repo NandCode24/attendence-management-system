@@ -57,6 +57,69 @@ function buildDefaultTimings(days: number): DayTimingState[] {
   }));
 }
 
+function AdminStepper({
+  value,
+  min,
+  max,
+  ariaLabel,
+  onChange,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  ariaLabel: string;
+  onChange: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <div className="flex items-center overflow-hidden rounded-xl border border-slate-300 bg-white dark:border-zinc-700 dark:bg-zinc-900">
+      <button
+        type="button"
+        aria-label={`Decrease ${ariaLabel}`}
+        disabled={value <= min}
+        onClick={() => {
+          setDraft(null);
+          onChange(Math.max(min, value - 1));
+        }}
+        className="flex h-11 w-11 shrink-0 items-center justify-center border-r border-slate-200 text-base font-bold text-slate-700 transition hover:bg-slate-100 disabled:opacity-40 sm:h-10 dark:border-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-800"
+      >
+        −
+      </button>
+      <input
+        type="text"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        aria-label={ariaLabel}
+        value={draft ?? String(value)}
+        onChange={(e) => {
+          const digits = e.target.value.replace(/\D/g, '');
+          if (digits === '') {
+            setDraft('');
+            return;
+          }
+          const clamped = Math.max(min, Math.min(max, Number(digits)));
+          setDraft(String(clamped));
+          onChange(clamped);
+        }}
+        onBlur={() => setDraft(null)}
+        className="h-11 w-full min-w-0 bg-transparent px-2 text-center text-base font-semibold text-slate-900 outline-none sm:h-10 sm:text-sm dark:text-zinc-100"
+      />
+      <button
+        type="button"
+        aria-label={`Increase ${ariaLabel}`}
+        disabled={value >= max}
+        onClick={() => {
+          setDraft(null);
+          onChange(Math.min(max, value + 1));
+        }}
+        className="flex h-11 w-11 shrink-0 items-center justify-center border-l border-slate-200 text-base font-bold text-slate-700 transition hover:bg-slate-100 disabled:opacity-40 sm:h-10 dark:border-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-800"
+      >
+        +
+      </button>
+    </div>
+  );
+}
+
 export function AdminTimetableManager({
   templates,
 }: {
@@ -107,6 +170,24 @@ export function AdminTimetableManager({
       (b) => b !== 'Other'
     );
     setBranch(nextBranches[0] ?? 'Other');
+  }
+
+  function handleDivisionChange(nextDiv: string) {
+    const prevPrefix = division.trim() || 'B';
+    const nextPrefix = nextDiv.trim() || 'B';
+    setDivision(nextDiv);
+    setBatches((prev) =>
+      prev.map((b, idx) => {
+        const trimmed = b.name.trim();
+        const isAutoNamed =
+          trimmed === '' ||
+          trimmed === `${prevPrefix}${idx + 1}` ||
+          /^[A-Za-z]+\d+$/.test(trimmed);
+        return isAutoNamed
+          ? { ...b, name: `${nextPrefix}${idx + 1}` }
+          : b;
+      })
+    );
   }
 
   function handleWorkingDaysChange(val: number) {
@@ -420,7 +501,7 @@ export function AdminTimetableManager({
             <select
               value={course}
               onChange={(e) => handleCourseChange(e.target.value)}
-              className="h-10 rounded-xl border border-slate-300 bg-white px-2.5 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+              className="h-11 rounded-xl border border-slate-300 bg-white px-2.5 text-base text-slate-900 sm:h-10 sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
             >
               {COURSE_CATALOG.filter((c) => c.course !== 'Other').map((c) => (
                 <option key={c.course} value={c.course}>
@@ -437,7 +518,7 @@ export function AdminTimetableManager({
             <select
               value={branch}
               onChange={(e) => setBranch(e.target.value)}
-              className="h-10 rounded-xl border border-slate-300 bg-white px-2.5 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+              className="h-11 rounded-xl border border-slate-300 bg-white px-2.5 text-base text-slate-900 sm:h-10 sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
             >
               {availableBranches.map((b) => (
                 <option key={b} value={b}>
@@ -454,7 +535,7 @@ export function AdminTimetableManager({
             <select
               value={year}
               onChange={(e) => setYear(e.target.value)}
-              className="h-10 rounded-xl border border-slate-300 bg-white px-2.5 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+              className="h-11 rounded-xl border border-slate-300 bg-white px-2.5 text-base text-slate-900 sm:h-10 sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
             >
               {YEAR_OPTIONS.filter((y) => y !== 'Other').map((y) => (
                 <option key={y} value={y}>
@@ -468,17 +549,12 @@ export function AdminTimetableManager({
             <label className="text-xs font-medium text-slate-700 dark:text-zinc-300">
               Semester (1–12)
             </label>
-            <input
-              type="number"
+            <AdminStepper
+              value={semesterNumber}
               min={1}
               max={12}
-              value={semesterNumber}
-              onChange={(e) =>
-                setSemesterNumber(
-                  Math.max(1, Math.min(12, Number(e.target.value) || 1))
-                )
-              }
-              className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+              ariaLabel="Semester Number"
+              onChange={setSemesterNumber}
             />
           </div>
 
@@ -490,9 +566,9 @@ export function AdminTimetableManager({
               type="text"
               maxLength={20}
               value={division}
-              onChange={(e) => setDivision(e.target.value)}
+              onChange={(e) => handleDivisionChange(e.target.value)}
               placeholder="e.g., A"
-              className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+              className="h-11 rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 sm:h-10 sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
             />
           </div>
         </div>
@@ -503,15 +579,12 @@ export function AdminTimetableManager({
             <label className="text-xs font-medium text-slate-700 dark:text-zinc-300">
               Working Days / Week (1–7)
             </label>
-            <input
-              type="number"
+            <AdminStepper
+              value={workingDays}
               min={1}
               max={7}
-              value={workingDays}
-              onChange={(e) =>
-                handleWorkingDaysChange(Number(e.target.value) || 5)
-              }
-              className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+              ariaLabel="Working Days"
+              onChange={handleWorkingDaysChange}
             />
           </div>
 
@@ -519,15 +592,12 @@ export function AdminTimetableManager({
             <label className="text-xs font-medium text-slate-700 dark:text-zinc-300">
               Number of Batches (1–8)
             </label>
-            <input
-              type="number"
+            <AdminStepper
+              value={batches.length}
               min={1}
               max={8}
-              value={batches.length}
-              onChange={(e) =>
-                handleBatchCountChange(Number(e.target.value) || 1)
-              }
-              className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+              ariaLabel="Number of Batches"
+              onChange={handleBatchCountChange}
             />
           </div>
 
@@ -539,7 +609,7 @@ export function AdminTimetableManager({
               type="date"
               value={semesterEndDate}
               onChange={(e) => setSemesterEndDate(e.target.value)}
-              className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 [color-scheme:light] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:[color-scheme:dark]"
+              className="h-11 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 [color-scheme:light] sm:h-10 sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:[color-scheme:dark]"
             />
           </div>
         </div>
@@ -565,7 +635,7 @@ export function AdminTimetableManager({
                   );
                 }}
                 placeholder={`Batch ${idx + 1}`}
-                className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                className="h-11 rounded-xl border border-slate-300 bg-white px-3 text-base font-medium text-slate-900 sm:h-10 sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
               />
             ))}
           </div>
@@ -586,11 +656,29 @@ export function AdminTimetableManager({
             </button>
           </div>
           <div className="grid gap-2.5 sm:grid-cols-2">
-            {subjects.map((subj) => (
+            {subjects.map((subj, idx) => (
               <div
                 key={subj.tempId}
-                className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white/75 p-2.5 dark:border-zinc-800 dark:bg-zinc-950/70"
+                className="flex flex-col gap-2.5 rounded-xl border border-slate-200 bg-white/75 p-3 dark:border-zinc-800 dark:bg-zinc-950/70"
               >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                    Subject #{idx + 1}
+                  </span>
+                  {subjects.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSubjects((prev) =>
+                          prev.filter((s) => s.tempId !== subj.tempId)
+                        )
+                      }
+                      className="rounded-lg px-2 py-0.5 text-xs font-semibold text-[#DC2626] dark:text-[#F87171]"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
                 <input
                   type="text"
                   value={subj.name}
@@ -603,54 +691,45 @@ export function AdminTimetableManager({
                       )
                     )
                   }
-                  placeholder="Subject (e.g., DAA)"
-                  className="h-9 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                  placeholder="Subject name (e.g., DAA)"
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 sm:h-10 sm:text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                 />
-                <label className="flex items-center gap-1 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={subj.hasLecture}
-                    onChange={(e) =>
-                      setSubjects((prev) =>
-                        prev.map((s) =>
-                          s.tempId === subj.tempId
-                            ? { ...s, hasLecture: e.target.checked }
-                            : s
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold dark:border-zinc-800 dark:bg-zinc-900">
+                    <input
+                      type="checkbox"
+                      checked={subj.hasLecture}
+                      onChange={(e) =>
+                        setSubjects((prev) =>
+                          prev.map((s) =>
+                            s.tempId === subj.tempId
+                              ? { ...s, hasLecture: e.target.checked }
+                              : s
+                          )
                         )
-                      )
-                    }
-                  />
-                  Lec
-                </label>
-                <label className="flex items-center gap-1 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={subj.hasLab}
-                    onChange={(e) =>
-                      setSubjects((prev) =>
-                        prev.map((s) =>
-                          s.tempId === subj.tempId
-                            ? { ...s, hasLab: e.target.checked }
-                            : s
+                      }
+                      className="h-4 w-4 accent-[#2563EB]"
+                    />
+                    Lecture
+                  </label>
+                  <label className="flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold dark:border-zinc-800 dark:bg-zinc-900">
+                    <input
+                      type="checkbox"
+                      checked={subj.hasLab}
+                      onChange={(e) =>
+                        setSubjects((prev) =>
+                          prev.map((s) =>
+                            s.tempId === subj.tempId
+                              ? { ...s, hasLab: e.target.checked }
+                              : s
+                          )
                         )
-                      )
-                    }
-                  />
-                  Lab
-                </label>
-                {subjects.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSubjects((prev) =>
-                        prev.filter((s) => s.tempId !== subj.tempId)
-                      )
-                    }
-                    className="text-xs font-semibold text-[#DC2626] dark:text-[#F87171]"
-                  >
-                    ✕
-                  </button>
-                )}
+                      }
+                      className="h-4 w-4 accent-[#2563EB]"
+                    />
+                    2-Hr Lab
+                  </label>
+                </div>
               </div>
             ))}
           </div>
@@ -900,9 +979,9 @@ export function AdminTimetableManager({
               return (
                 <div
                   key={slot.slotOrder}
-                  className="flex flex-wrap items-center gap-2.5 rounded-xl border border-slate-200 bg-white/80 p-3 dark:border-zinc-800 dark:bg-zinc-950/70"
+                  className="flex flex-col gap-2.5 rounded-xl border border-slate-200 bg-white/80 p-3 sm:flex-row sm:items-center dark:border-zinc-800 dark:bg-zinc-950/70"
                 >
-                  <span className="w-36 text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                  <span className="text-xs font-semibold text-slate-800 sm:w-36 dark:text-zinc-200">
                     {formatTime12h(slot.startTime)} –{' '}
                     {formatTime12h(
                       assign?.sessionType === 'lab' && nextSlot
@@ -915,7 +994,7 @@ export function AdminTimetableManager({
                     onChange={(e) =>
                       setBatchSlotSubject(slot.slotOrder, e.target.value)
                     }
-                    className="h-9 min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs dark:border-zinc-700 dark:bg-zinc-900"
+                    className="h-11 w-full flex-1 rounded-xl border border-slate-300 bg-white px-2.5 text-base sm:h-9 sm:min-w-[160px] sm:text-xs dark:border-zinc-700 dark:bg-zinc-900"
                   >
                     <option value="">Free / Break</option>
                     {subjects
@@ -927,12 +1006,12 @@ export function AdminTimetableManager({
                       ))}
                   </select>
                   {selectedSubj && (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       {selectedSubj.hasLecture && (
                         <button
                           type="button"
                           onClick={() => setBatchSlotType(index, 'lecture')}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                          className={`min-h-[38px] flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold sm:flex-none ${
                             assign?.sessionType === 'lecture'
                               ? 'btn-corporate'
                               : 'bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-300'
@@ -945,7 +1024,7 @@ export function AdminTimetableManager({
                         <button
                           type="button"
                           onClick={() => setBatchSlotType(index, 'lab')}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                          className={`min-h-[38px] flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold sm:flex-none ${
                             assign?.sessionType === 'lab'
                               ? 'btn-corporate'
                               : 'bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-300'

@@ -142,6 +142,8 @@ export async function deleteAccountAction(): Promise<{ error?: string }> {
   await sql`DELETE FROM subjects WHERE user_id = ${userId}`;
   await sql`DELETE FROM semesters WHERE user_id = ${userId}`;
   await sql`DELETE FROM chat_messages WHERE user_id = ${userId}`;
+  await sql`DELETE FROM push_notification_logs WHERE user_id = ${userId}`;
+  await sql`DELETE FROM push_subscriptions WHERE user_id = ${userId}`;
   await sql`DELETE FROM student_profiles WHERE user_id = ${userId}`;
 
   try {
