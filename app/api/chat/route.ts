@@ -268,6 +268,21 @@ export async function POST(request: Request) {
 
   await pruneExpiredChatHistory(session.user.id);
 
+  // Serverless-safe per-user rate limit (max 15 messages per minute)
+  const recentCountRows = (await sql`
+    SELECT count(*)::int AS cnt
+    FROM chat_messages
+    WHERE user_id = ${session.user.id}
+      AND role = 'user'
+      AND created_at >= now() - interval '1 minute'
+  `) as { cnt: number }[];
+  if ((recentCountRows[0]?.cnt ?? 0) >= 15) {
+    return NextResponse.json(
+      { error: 'Too many requests. Please wait a minute before sending more messages.' },
+      { status: 429 }
+    );
+  }
+
   let reply: string;
   if (!semester) {
     reply =

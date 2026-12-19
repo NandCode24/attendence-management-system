@@ -1,7 +1,8 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { FloatingAssistantDrawer } from '@/components/AssistantChat';
 import { useTheme } from '@/components/ThemeProvider';
 import { signOutAction } from '@/app/auth/actions';
@@ -55,7 +56,16 @@ function NavIcon({ href }: { href: string }) {
 
 export function Navbar({ userName }: { userName?: string | null }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { theme, toggleTheme } = useTheme();
+
+  useEffect(() => {
+    for (const item of NAV_ITEMS) {
+      if (item.href !== pathname) {
+        router.prefetch(item.href);
+      }
+    }
+  }, [pathname, router]);
 
   return (
     <>

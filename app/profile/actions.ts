@@ -62,3 +62,47 @@ export async function updateProfileAction(
   revalidatePath('/');
   return { success: 'Profile updated successfully.' };
 }
+
+export async function deleteAccountAction(): Promise<{ error?: string }> {
+  const { data: session } = await auth.getSession();
+  if (!session?.user) {
+    redirect('/auth/sign-in');
+  }
+
+  const userId = session.user.id;
+
+  await sql`DELETE FROM attendance_records WHERE user_id = ${userId}`;
+  await sql`DELETE FROM holidays WHERE user_id = ${userId}`;
+  await sql`DELETE FROM exam_periods WHERE user_id = ${userId}`;
+  await sql`
+    DELETE FROM schedule_slots
+    WHERE semester_id IN (SELECT id FROM semesters WHERE user_id = ${userId})
+  `;
+  await sql`
+    DELETE FROM day_configs
+    WHERE semester_id IN (SELECT id FROM semesters WHERE user_id = ${userId})
+  `;
+  await sql`DELETE FROM subjects WHERE user_id = ${userId}`;
+  await sql`DELETE FROM semesters WHERE user_id = ${userId}`;
+  await sql`DELETE FROM chat_messages WHERE user_id = ${userId}`;
+  await sql`DELETE FROM student_profiles WHERE user_id = ${userId}`;
+
+  try {
+    await auth.deleteUser({});
+  } catch {
+    // Fallback to signOut if deleteUser isn't enabled on the auth project
+  }
+
+  try {
+    await auth.signOut();
+  } catch {
+    // Session may already be invalidated by deleteUser
+  }
+
+  revalidatePath('/');
+  revalidatePath('/dashboard');
+  revalidatePath('/schedule');
+  revalidatePath('/profile');
+  revalidatePath('/assistant');
+  redirect('/');
+}

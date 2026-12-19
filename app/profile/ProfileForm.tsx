@@ -5,7 +5,7 @@ import { ButtonSpinner } from '@/components/Loader';
 import { ProgramBranchFields } from '@/components/ProgramBranchFields';
 import type { StudentProfile } from '@/lib/student';
 import { resetSemesterAction } from '@/app/schedule/actions';
-import { updateProfileAction } from './actions';
+import { deleteAccountAction, updateProfileAction } from './actions';
 
 export function ProfileForm({
   profile,
@@ -23,6 +23,10 @@ export function ProfileForm({
   const [newStartDate, setNewStartDate] = useState('');
   const [newEndDate, setNewEndDate] = useState('');
   const [resetError, setResetError] = useState<string | null>(null);
+  const [showDeletePanel, setShowDeletePanel] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeletePending, startDeleteTransition] = useTransition();
 
   function handleConfirmReset(e: React.FormEvent) {
     e.preventDefault();
@@ -41,6 +45,22 @@ export function ProfileForm({
       const res = await resetSemesterAction(newStartDate, newEndDate);
       if (res?.error) {
         setResetError(res.error);
+      }
+    });
+  }
+
+  function handleConfirmDeleteAccount(e: React.FormEvent) {
+    e.preventDefault();
+    setDeleteError(null);
+    if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') {
+      setDeleteError('Please type DELETE to confirm permanent account deletion.');
+      return;
+    }
+
+    startDeleteTransition(async () => {
+      const res = await deleteAccountAction();
+      if (res?.error) {
+        setDeleteError(res.error);
       }
     });
   }
@@ -201,6 +221,75 @@ export function ProfileForm({
                 type="button"
                 disabled={isResetPending}
                 onClick={() => setShowResetPanel(false)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+
+      {/* Delete Account section */}
+      <div className="border-t border-slate-200/70 pt-6 dark:border-zinc-800">
+        <h2 className="text-base font-semibold text-[#DC2626] dark:text-[#F87171]">
+          Delete Account
+        </h2>
+        <p className="mt-1 text-xs text-slate-600 dark:text-zinc-400">
+          Permanently delete your account along with your profile, timetable,
+          attendance records, and chat history.
+        </p>
+
+        {!showDeletePanel ? (
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteError(null);
+              setDeleteConfirmText('');
+              setShowDeletePanel(true);
+            }}
+            className="mt-4 rounded-xl border border-[#DC2626]/50 px-4 py-2.5 text-sm font-semibold text-[#DC2626] transition hover:bg-red-50 dark:border-[#F87171]/40 dark:text-[#F87171] dark:hover:bg-red-950/30"
+          >
+            Delete My Account
+          </button>
+        ) : (
+          <form
+            onSubmit={handleConfirmDeleteAccount}
+            className="mt-4 flex flex-col gap-3 rounded-2xl border border-red-300/60 bg-red-50/60 p-4 dark:border-red-900/50 dark:bg-red-950/20"
+          >
+            <p className="text-xs font-semibold text-red-800 dark:text-red-300">
+              This action is permanent and cannot be undone. Type{' '}
+              <span className="font-mono font-bold">DELETE</span> below to
+              confirm:
+            </p>
+            <input
+              type="text"
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              placeholder="Type DELETE to confirm"
+              aria-label="Type DELETE to confirm account deletion"
+              className="h-11 w-full rounded-xl border border-red-300 bg-white px-3 text-base text-slate-900 outline-none focus:border-[#DC2626] sm:h-10 sm:text-sm dark:border-red-900/60 dark:bg-zinc-900 dark:text-zinc-100"
+            />
+            {deleteError && (
+              <p className="text-xs font-semibold text-red-700 dark:text-red-400">
+                {deleteError}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={isDeletePending}
+                className="badge-absent flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold shadow-xs transition hover:brightness-105 disabled:opacity-60"
+              >
+                {isDeletePending && <ButtonSpinner />}
+                {isDeletePending
+                  ? 'Deleting account...'
+                  : 'Confirm Permanent Deletion'}
+              </button>
+              <button
+                type="button"
+                disabled={isDeletePending}
+                onClick={() => setShowDeletePanel(false)}
                 className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
               >
                 Cancel
