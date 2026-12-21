@@ -1,3 +1,4 @@
+import type { ExtraLecture } from './extra-lectures';
 import { sql } from '@/lib/db';
 import type {
   ScheduleSlotRecord,
@@ -31,6 +32,7 @@ export interface ComponentAttendanceStat {
 }
 
 export interface AttendanceSummary {
+  extraLectures: ExtraLecture[];
   overallAttended: number;
   overallConducted: number;
   overallPercentage: number;
@@ -82,7 +84,7 @@ export async function getAttendanceData(
   }>,
   selectedDateISO: string = todayISO
 ): Promise<AttendanceSummary> {
-  const [attendanceRows, holidayRows, examRows] = await Promise.all([
+  const [attendanceRows, holidayRows, examRows, extraRows] = await Promise.all([
     sql`
       SELECT slot_id, attendance_date::text AS attendance_date, status
       FROM attendance_records
@@ -100,8 +102,26 @@ export async function getAttendanceData(
           FROM exam_periods
           WHERE semester_id = ${semester.id}
         `,
+    sql`
+      SELECT 'extra:' || e.id AS id, e.semester_id, e.subject_id, s.name AS subject_name,
+        e.lecture_date::text AS lecture_date, e.start_time, e.end_time, e.attended,
+        'lecture' AS session_type, 0 AS slot_order,
+        EXTRACT(ISODOW FROM e.lecture_date)::int AS day_of_week
+      FROM extra_lectures e JOIN subjects s ON s.id = e.subject_id
+      WHERE e.semester_id = ${semester.id}
+    `,
   ]);
 
+  const extraLectures = extraRows as ExtraLecture[];
+  const extrasByDate = new Map<string, ExtraLecture[]>();
+  for (const extra of extraLectures) {
+    const day = extrasByDate.get(extra.lecture_date) ?? [];
+    day.push(extra);
+    extrasByDate.set(extra.lecture_date, day);
+    if (extra.attended) attendanceRows.push({
+      slot_id: extra.id, attendance_date: extra.lecture_date, status: 'present',
+    });
+  }
   const records = attendanceRows as AttendanceRecordRow[];
   const examPeriods = examRows as Array<{
     label: string;
@@ -165,8 +185,9 @@ export async function getAttendanceData(
       const isHoliday = holidays.has(cursor);
       const isExamDay = Boolean(isDateInExamPeriods(cursor, examPeriods));
 
-      if (isWorkingDay && !isHoliday && !isExamDay) {
-        const daySlots = slotsByDay.get(dow) ?? [];
+      if (!isHoliday && !isExamDay) {
+        const daySlots = [...(isWorkingDay ? slotsByDay.get(dow) ?? [] : []),
+          ...(extrasByDate.get(cursor) ?? [])];
         for (const slot of daySlots) {
           const key = `${slot.subject_id}-${slot.session_type}`;
           const bucket = statsMap.get(key) ?? { attended: 0, conducted: 0 };
@@ -248,6 +269,7 @@ export async function getAttendanceData(
   );
 
   return {
+    extraLectures,
     overallAttended,
     overallConducted,
     overallPercentage,

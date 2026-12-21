@@ -112,6 +112,8 @@ OPENROUTER_MODEL="google/gemma-3-27b-it:free"
 
 ## Getting Started
 
+Before starting this version, run `extra-lectures.sql` once on the Neon database configured in `DATABASE_URL`. Skip this step if the `extra_lectures` table already exists. The script assumes the base timetable tables have been created.
+
 1. **Install dependencies**:
    ```bash
    npm install

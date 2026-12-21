@@ -86,6 +86,8 @@ async function HomeContent({
         semester={semester}
         todayISO={todayISO}
         initialSelectedDateISO={selectedDateISO}
+        subjects={subjects}
+        extraLectures={summary.extraLectures}
         allSlots={slots}
         examPeriods={examPeriods}
         initialRecordsByDate={summary.allRecordsByDate}

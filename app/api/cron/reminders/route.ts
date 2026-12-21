@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { slotsOnDate } from '@/lib/extra-lectures';
 import { getAttendanceData, getDayOfWeekFromISO } from '@/lib/attendance';
 import { sql } from '@/lib/db';
 import {
@@ -120,11 +121,11 @@ export async function GET(req: Request) {
       examPeriods
     );
 
-    const isOffDay = dayOfWeek > semester.working_days;
     const isNonLectureDay =
-      isOffDay || summary.isTodayHoliday || Boolean(summary.activeExamLabel);
+      todayISO < semester.start_date || Boolean(semester.end_date && todayISO > semester.end_date) ||
+      summary.isTodayHoliday || Boolean(summary.activeExamLabel);
 
-    const todaySlots = slots.filter((s) => s.day_of_week === dayOfWeek);
+    const todaySlots = slotsOnDate(slots, summary.extraLectures, todayISO, dayOfWeek, semester.working_days);
     const markedTodayCount = todaySlots.filter(
       (s) => summary.todayRecordsMap[s.id] === 'present'
     ).length;
