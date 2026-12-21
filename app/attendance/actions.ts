@@ -16,19 +16,20 @@ async function verifyOwnedSemesterAndDate(
     return { error: 'Invalid date' };
   }
   const semRows = (await sql`
-    SELECT id, start_date::text AS start_date
+    SELECT id, start_date::text AS start_date, end_date::text AS end_date
     FROM semesters
     WHERE id = ${semesterId} AND user_id = ${userId}
     LIMIT 1
-  `) as { id: string; start_date: string }[];
+  `) as { id: string; start_date: string; end_date: string | null }[];
   if (semRows.length === 0) {
     return { error: 'Forbidden' };
   }
   const todayISO = getTodayISTDateISO();
-  if (targetDate < semRows[0].start_date || targetDate > todayISO) {
+  const { start_date, end_date } = semRows[0];
+  if (targetDate < start_date || targetDate > todayISO || (end_date && targetDate > end_date)) {
     return {
       error:
-        'You can only update records between your semester start date and today.',
+        'Choose a date within your semester, up to and including today.',
     };
   }
   return {};
@@ -59,6 +60,14 @@ export async function saveBatchAttendanceAction(
   }
 
   for (const item of updates) {
+    if (item.slotId.startsWith('extra:')) {
+      await sql`
+        UPDATE extra_lectures SET attended = ${item.attended}
+        WHERE id = ${item.slotId.slice(6)} AND semester_id = ${semesterId}
+          AND lecture_date = ${attendanceDate}::date
+      `;
+      continue;
+    }
     // Verify slot belongs to this semester
     const slotRows = await sql`
       SELECT id FROM schedule_slots

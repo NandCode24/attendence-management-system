@@ -1,5 +1,9 @@
 'use client';
 
+import { ExtraLectureForm } from './ExtraLectureForm';
+import { removeExtraLecture } from './attendance/extras';
+import type { SubjectRecord } from '@/lib/schedule-data';
+import { slotsOnDate, type ExtraLecture } from '@/lib/extra-lectures';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { ButtonSpinner } from '@/components/Loader';
@@ -39,6 +43,8 @@ export function TodayAttendanceClient({
   todayISO,
   initialSelectedDateISO,
   allSlots,
+  extraLectures,
+  subjects,
   examPeriods,
   initialRecordsByDate,
   initialHolidayDates,
@@ -48,6 +54,8 @@ export function TodayAttendanceClient({
   todayISO: string;
   initialSelectedDateISO: string;
   allSlots: ScheduleSlotRecord[];
+  extraLectures: ExtraLecture[];
+  subjects: SubjectRecord[];
   examPeriods: ExamPeriodRecord[];
   initialRecordsByDate: Record<string, Record<string, 'present' | 'absent'>>;
   initialHolidayDates: string[];
@@ -71,8 +79,8 @@ export function TodayAttendanceClient({
     [selectedDateISO]
   );
   const todaySlots = useMemo(
-    () => allSlots.filter((s) => s.day_of_week === dayOfWeek),
-    [allSlots, dayOfWeek]
+    () => slotsOnDate(allSlots, extraLectures, selectedDateISO, dayOfWeek, semester.working_days),
+    [allSlots, extraLectures, selectedDateISO, dayOfWeek, semester.working_days]
   );
   const recordsMap = useMemo(
     () => recordsByDate[selectedDateISO] ?? {},
@@ -154,8 +162,10 @@ export function TodayAttendanceClient({
     void flushPendingAttendance(outgoingDate);
   }
 
-  const isOffDay = dayOfWeek > semester.working_days;
-  const isNonLectureDay = isHoliday || Boolean(activeExamLabel);
+  const isOffDay = dayOfWeek > semester.working_days && !todaySlots.length && !isHoliday;
+  const outsideSemester = selectedDateISO < semester.start_date ||
+    Boolean(semester.end_date && selectedDateISO > semester.end_date);
+  const isNonLectureDay = outsideSemester || isHoliday || Boolean(activeExamLabel);
   const todayKeys = new Set(
     todaySlots.map((s) => `${s.subject_id}-${s.session_type}`)
   );
@@ -258,7 +268,7 @@ export function TodayAttendanceClient({
             <h1 className="mt-1 text-xl font-bold tracking-tight text-white sm:text-2xl">
               {formattedDate}
             </h1>
-            {!isOffDay && !isHoliday && (
+            {!isOffDay && !isNonLectureDay && (
               <p className="mt-1 text-sm text-white/90">
                 Total Present {isPastDate ? 'on This Day' : 'Today'}:{' '}
                 <strong>
@@ -367,8 +377,15 @@ export function TodayAttendanceClient({
         </div>
       )}
 
+      {!isNonLectureDay && (
+        <ExtraLectureForm key={selectedDateISO} date={selectedDateISO}
+          semesterId={semester.id} subjects={subjects} slots={todaySlots} />
+      )}
+
       {/* Off-day vs Working day */}
-      {isOffDay ? (
+      {outsideSemester ? (
+        <p className="glass-card rounded-2xl p-5 text-center">This date is outside your semester.</p>
+      ) : isOffDay ? (
         <div className="glass-card rounded-2xl p-10 text-center">
           <h2 className="text-xl font-bold text-slate-900 dark:text-zinc-100">
             Have some rest today!
@@ -449,8 +466,8 @@ export function TodayAttendanceClient({
               {todaySlots.map((slot) => {
                 const isPresent = recordsMap[slot.id] === 'present';
                 return (
+                  <div key={slot.id}>
                   <label
-                    key={slot.id}
                     className={`glass-card flex cursor-pointer items-center justify-between gap-3 rounded-2xl p-4 transition select-none ${
                       isNonLectureDay
                         ? 'cursor-not-allowed opacity-60'
@@ -483,7 +500,7 @@ export function TodayAttendanceClient({
                           >
                             {slot.session_type === 'lab'
                               ? 'Lab (2 hrs)'
-                              : 'Lecture'}
+                              : slot.id.startsWith('extra:') ? 'Extra lecture' : 'Lecture'}
                           </span>
                         </div>
                         <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
@@ -515,6 +532,22 @@ export function TodayAttendanceClient({
                               : 'Pending'}
                     </span>
                   </label>
+                  {slot.id.startsWith('extra:') && (
+                    <div className="mt-1 text-right">
+                      <button type="button" className="px-2 py-1 text-xs font-semibold text-red-600"
+                        onClick={async () => {
+                          if (!window.confirm('Remove this extra lecture and its attendance for ' + selectedDateISO + '?')) return;
+                          try {
+                            const result = await removeExtraLecture(semester.id, slot.id);
+                            if (result.error) window.alert(result.error);
+                            else pendingUpdatesRef.current.delete(selectedDateISO + '|' + slot.id);
+                          } catch {
+                            window.alert('Unable to remove the lecture. Please try again.');
+                          }
+                        }}>Remove extra lecture</button>
+                    </div>
+                  )}
+                  </div>
                 );
               })}
             </div>

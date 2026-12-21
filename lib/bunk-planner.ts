@@ -5,6 +5,7 @@ import {
   type AttendanceSummary,
   type HolidayRow,
 } from '@/lib/attendance';
+import { slotsOnDate } from './extra-lectures';
 import { sql } from '@/lib/db';
 import type {
   ScheduleSlotRecord,
@@ -42,6 +43,8 @@ export interface ComponentPlan {
 export interface UpcomingDaySlot {
   subjectName: string;
   sessionType: 'lecture' | 'lab';
+  extra: boolean;
+  present: boolean;
   startTime: string;
   endTime: string;
 }
@@ -146,9 +149,7 @@ export async function buildBunkPlan(
 
   // Effective upper bound is semester.end_date (or +120 days if not set)
   const effectiveEndDate =
-    semester.end_date && semester.end_date >= todayISO
-      ? semester.end_date
-      : addDaysISO(todayISO, 120);
+    semester.end_date ?? addDaysISO(todayISO, 120);
 
   const todayRemainingCounts = new Map<string, number>();
   const thisWeekCounts = new Map<string, number>();
@@ -163,15 +164,15 @@ export async function buildBunkPlan(
   const activeExamLabel = isDateInExamPeriods(todayISO, examPeriods);
   const tomorrowExamLabel = isDateInExamPeriods(tomorrowISO, examPeriods);
 
+  const todaySlots = slotsOnDate(slots, summary.extraLectures, todayISO, todayDow, semester.working_days);
+
   // 1. Count today's UNMARKED classes (not yet marked present or absent, and not in exam/holiday)
   if (
     todayISO >= semester.start_date &&
     todayISO <= effectiveEndDate &&
-    todayDow <= semester.working_days &&
     !holidays.has(todayISO) &&
     !activeExamLabel
   ) {
-    const todaySlots = slotsByDay.get(todayDow) ?? [];
     for (const slot of todaySlots) {
       if (!summary.todayRecordsMap[slot.id]) {
         const key = `${slot.subject_id}-${slot.session_type}`;
@@ -194,7 +195,7 @@ export async function buildBunkPlan(
 
   // 2. Count tomorrow through effectiveEndDate (excluding holidays & exam periods)
   if (tomorrowISO <= effectiveEndDate) {
-    let cursor = tomorrowISO;
+    let cursor = tomorrowISO < semester.start_date ? semester.start_date : tomorrowISO;
     let guard = 0;
     while (cursor <= effectiveEndDate && guard < 365) {
       guard++;
@@ -246,14 +247,14 @@ export async function buildBunkPlan(
 
     // Exact classes needed right now to reach 75% (when currently < 75%)
     const neededNowFor75 =
-      stat.conducted > 0 && stat.percentage < 75
+      stat.conducted > 0 && 4 * stat.attended < 3 * stat.conducted
         ? Math.max(0, Math.ceil(3 * stat.conducted - 4 * stat.attended))
         : 0;
     const canReach75BeforeSemEnd = neededNowFor75 <= totalRemainingUntilEnd;
 
     // Exact classes that can be missed right now while staying >= 75%
     const canMissNow =
-      stat.conducted > 0 && stat.percentage >= 75
+      stat.conducted > 0 && 4 * stat.attended >= 3 * stat.conducted
         ? Math.max(0, Math.floor((4 * stat.attended - 3 * stat.conducted) / 3))
         : 0;
 
@@ -339,7 +340,9 @@ export async function buildBunkPlan(
   });
 
   const formatSlots = (dow: number): UpcomingDaySlot[] =>
-    (slotsByDay.get(dow) ?? []).map((s) => ({
+    (dow === todayDow ? todaySlots : slotsByDay.get(dow) ?? []).map((s) => ({
+      extra: s.id.startsWith('extra:'),
+      present: dow === todayDow && summary.todayRecordsMap[s.id] === 'present',
       subjectName: s.subject_name,
       sessionType: s.session_type,
       startTime: formatTime12h(s.start_time),
@@ -354,141 +357,19 @@ export async function buildBunkPlan(
     todayISO,
     todayDayName: getDayName(todayDow),
     isTodayHoliday: holidays.has(todayISO),
-    isTodayOffDay: todayDow > semester.working_days,
+    isTodayOffDay: todayDow > semester.working_days && !todaySlots.length,
     activeExamLabel,
     tomorrowISO,
     tomorrowDayName: getDayName(tomorrowDow),
     isTomorrowHoliday: holidays.has(tomorrowISO),
     isTomorrowOffDay: tomorrowDow > semester.working_days,
     tomorrowExamLabel,
-    todaySchedule: formatSlots(todayDow),
-    tomorrowSchedule: formatSlots(tomorrowDow),
+    todaySchedule: todayISO >= semester.start_date && todayISO <= effectiveEndDate && !activeExamLabel && !holidays.has(todayISO) ? formatSlots(todayDow) : [],
+    tomorrowSchedule: tomorrowISO >= semester.start_date && tomorrowISO <= effectiveEndDate && tomorrowDow <= semester.working_days && !tomorrowExamLabel && !holidays.has(tomorrowISO) ? formatSlots(tomorrowDow) : [],
     overallAttended: summary.overallAttended,
     overallConducted: summary.overallConducted,
     overallPercentage: summary.overallPercentage,
     upcomingExams,
     components,
   };
-}
-
-const OFF_TOPIC_RE =
-  /\b(dsa|leetcode|binary tree|linked list|dynamic programming|sorting|algorithm|codechef|codeforces|react code|write a program|python code|java code|c\+\+|weather|cricket|movie|recipe|politics|joke)\b/i;
-
-export function generateDeterministicReply(
-  userMessage: string,
-  plan: BunkPlanContext
-): string {
-  const msg = userMessage.trim().toLowerCase();
-
-  if (OFF_TOPIC_RE.test(msg)) {
-    return "Hey bro, I'd love to help with that, but I'm strictly your BMS Attendance Assistant. I only handle your college timetable, attendance records, holidays, and 75% bunk planning. Drop any question about your lectures, labs, or next week's scene!";
-  }
-
-  // Filter by subject name & optionally lecture/lab
-  const wantsLab = /\b(lab|labs|practical)\b/i.test(msg);
-  const wantsLecture = /\b(lecture|lectures|theory)\b/i.test(msg);
-
-  let matchedComponents = plan.components.filter((c) =>
-    msg.includes(c.subjectName.toLowerCase())
-  );
-  if (matchedComponents.length > 0 && (wantsLab !== wantsLecture)) {
-    matchedComponents = matchedComponents.filter((c) =>
-      wantsLab ? c.sessionType === 'lab' : c.sessionType === 'lecture'
-    );
-  }
-
-  // Tomorrow / Kal / Avtikale
-  if (/\b(tomorrow|kal|avtikale|aavtikale)\b/i.test(msg)) {
-    if (plan.isTomorrowOffDay) {
-      return `Tomorrow (${plan.tomorrowDayName}, ${plan.tomorrowISO}) is an off-day in your schedule — no classes scheduled!`;
-    }
-    if (plan.isTomorrowHoliday) {
-      return `Tomorrow (${plan.tomorrowDayName}, ${plan.tomorrowISO}) is a holiday, so no classes will count toward attendance.`;
-    }
-    const relevantTomorrow =
-      matchedComponents.length > 0
-        ? plan.tomorrowSchedule.filter((s) =>
-            matchedComponents.some(
-              (m) =>
-                m.subjectName === s.subjectName &&
-                m.sessionType === s.sessionType
-            )
-          )
-        : plan.tomorrowSchedule;
-
-    if (relevantTomorrow.length === 0) {
-      return `You have no matching classes scheduled tomorrow (${plan.tomorrowDayName}, ${plan.tomorrowISO}).`;
-    }
-
-    const list = relevantTomorrow
-      .map((s) => {
-        const comp = plan.components.find(
-          (c) =>
-            c.subjectName === s.subjectName && c.sessionType === s.sessionType
-        );
-        const bunkNote = comp
-          ? comp.canMissNow > 0
-            ? `Safe to bunk (${comp.percentage}%, can miss ${comp.canMissNow} now)`
-            : comp.conducted === 0
-              ? `0/0 so far (${comp.maxBunkableInRemainingSemester} bunkable this semester)`
-              : `Attend! Currently ${comp.percentage}%`
-          : '';
-        return `- ${s.subjectName} (${s.sessionType === 'lab' ? 'Lab' : 'Lecture'}, ${s.startTime} – ${s.endTime}): ${bunkNote}`;
-      })
-      .join('\n');
-    return `Tomorrow (${plan.tomorrowDayName}, ${plan.tomorrowISO}) schedule:\n${list}`;
-  }
-
-  // Today / Aaj / Aaje
-  if (/\b(today|aaj|aaje)\b/i.test(msg) && !/\bnext week\b/i.test(msg)) {
-    if (plan.isTodayOffDay) {
-      return `Today (${plan.todayDayName}) is an off-day — no classes scheduled!`;
-    }
-    if (plan.isTodayHoliday) {
-      return `Today (${plan.todayDayName}) is a holiday — no attendance is counted today.`;
-    }
-    const list = plan.todaySchedule
-      .map(
-        (s) =>
-          `- ${s.subjectName} (${s.sessionType === 'lab' ? 'Lab' : 'Lecture'}): ${s.startTime} – ${s.endTime}`
-      )
-      .join('\n');
-    return `Today (${plan.todayDayName}) schedule:\n${list || 'No classes scheduled.'}\n\nOverall attendance: ${plan.overallPercentage}% (${plan.overallAttended}/${plan.overallConducted}).`;
-  }
-
-  const targetList =
-    matchedComponents.length > 0 ? matchedComponents : plan.components;
-
-  // Next week / bunking
-  if (
-    /\b(next week|agle hafte|aavta|bunk|miss|skip|ketla|kitne|bharva)\b/i.test(
-      msg
-    )
-  ) {
-    const lines = targetList.map((c) => {
-      const label = `${c.subjectName} (${c.sessionType === 'lab' ? 'Lab' : 'Lecture'})`;
-      if (c.nextWeekCount === 0) {
-        return `- ${label}: Currently ${c.percentage}% (${c.attended}/${c.conducted}). You have 0 classes next week. Across the remaining semester (${c.totalRemainingUntilEnd} classes left), you can bunk up to ${c.maxBunkableInRemainingSemester} class(es) and still stay >=75%.`;
-      }
-      const feasibility = c.canBunkNextWeekFeasible
-        ? `Feasible before ${plan.endDate ?? 'semester end'} (${c.totalRemainingUntilEnd - c.nextWeekCount} other classes remain).`
-        : `Not enough classes remain (${c.totalRemainingUntilEnd - c.nextWeekCount} left) to recover to 75% if you bunk all of next week.`;
-      return `- ${label}: Currently ${c.percentage}% (${c.attended}/${c.conducted}). Next week has ${c.nextWeekCount} class(es); skipping them drops you to ${c.ifBunkNextWeekPct}%. To stay >=75%, you must attend ${c.neededToAttendToBunkNextWeek} other class(es). ${feasibility}`;
-    });
-    return `Bunk & Attendance Calculation (${plan.startDate} to ${plan.endDate ?? 'semester end'}):\n${lines.join('\n')}`;
-  }
-
-  // Default summary
-  const lines = targetList.map((c) => {
-    const label = `${c.subjectName} (${c.sessionType === 'lab' ? 'Lab' : 'Lecture'})`;
-    const advice =
-      c.neededNowFor75 > 0
-        ? `attend next ${c.neededNowFor75} to reach 75%`
-        : c.conducted === 0
-          ? `0/0 conducted yet (${c.totalRemainingUntilEnd} scheduled, can bunk ${c.maxBunkableInRemainingSemester})`
-          : `can miss ${c.canMissNow} now (${c.maxBunkableInRemainingSemester} bunkable in remaining semester)`;
-    return `- ${label}: ${c.percentage}% (${c.attended}/${c.conducted}) — ${advice}`;
-  });
-
-  return `Overall Attendance: ${plan.overallPercentage}% (${plan.overallAttended}/${plan.overallConducted}).\n\nSubject Breakdown:\n${lines.join('\n')}`;
 }

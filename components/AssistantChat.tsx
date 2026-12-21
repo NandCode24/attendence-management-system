@@ -19,7 +19,9 @@ const WELCOME_MESSAGE: Message = {
 };
 
 const STARTER_PROMPTS = [
-  'How many lectures do I need to attend to bunk next week?',
+  'Which classes should I prioritize?',
+  'Can I skip tomorrow and keep at least 75%?',
+  'How many classes until I reach 80% overall?',
   'Kal ka schedule aur attendance status kya hai?',
   '75% mate ketla lecture bharva padse?',
 ];
@@ -95,7 +97,7 @@ export function AssistantChat({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: trimmed,
-          history: nextMessages
+          history: messages
             .filter((m) => m.id !== 'welcome')
             .slice(-8)
             .map((m) => ({ role: m.role, content: m.content })),
